@@ -1,0 +1,16 @@
+[package]
+name = "mdreader"
+description = "Lector de Markdown de escritorio, con modo edicion opcional."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+mdreader-core = { path = "../core" }
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
