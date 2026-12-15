@@ -1,0 +1,50 @@
+/* Colores exportados del diseno (design/mdreader.figcraft, coleccion Tema).
+ * Oscuro es el modo por defecto; claro se activa con data-theme="light". */
+:root {
+  --bg-app: #0E1014;
+  --bg-sidebar: #121419;
+  --bg-canvas: #16181E;
+  --bg-paper: #1B1E25;
+  --bg-raised: #1F232B;
+  --bg-hover: #272C35;
+  --bg-code: #14171C;
+  --border: #272B33;
+  --border-strong: #363B45;
+  --ink: #E6E8EC;
+  --ink-soft: #A2A9B5;
+  --ink-faint: #6C7482;
+  --accent: #7DA3FF;
+  --accent-soft: rgba(125, 163, 255, 0.133);
+  --accent-ink: #0E1014;
+  --mark: rgba(245, 197, 66, 0.25);
+  --mark-current: #F5C542;
+  --success: #4ADE80;
+  --scrim: rgba(5, 6, 8, 0.60);
+  --ink-body: #C9CED6;
+  --accent-tint: rgba(125, 163, 255, 0.08);
+  --zebra: rgba(20, 23, 28, 0.50);
+}
+:root[data-theme="light"] {
+  --bg-app: #F3F3F5;
+  --bg-sidebar: #F8F8FA;
+  --bg-canvas: #ECEDF0;
+  --bg-paper: #FFFFFF;
+  --bg-raised: #FFFFFF;
+  --bg-hover: #ECEEF2;
+  --bg-code: #F5F6F8;
+  --border: #E2E4E8;
+  --border-strong: #CDD1D8;
+  --ink: #1F2328;
+  --ink-soft: #59626E;
+  --ink-faint: #8A929E;
+  --accent: #2F6FEB;
+  --accent-soft: rgba(47, 111, 235, 0.086);
+  --accent-ink: #FFFFFF;
+  --mark: #FFE07A;
+  --mark-current: #F5B400;
+  --success: #16A34A;
+  --scrim: rgba(31, 35, 40, 0.35);
+  --ink-body: #2E333A;
+  --accent-tint: rgba(47, 111, 235, 0.06);
+  --zebra: rgba(245, 246, 248, 0.69);
+}
