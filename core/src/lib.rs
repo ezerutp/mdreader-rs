@@ -3,4 +3,9 @@
 //! Se mantiene sin dependencias de Tauri ni WebKit para que `cargo test` corra
 //! sin levantar una ventana, igual que el nucleo de la version Python.
 
+pub mod highlight;
+pub mod render;
+pub mod sanitize;
 pub mod toc;
+
+pub use render::{render, RenderResult};
