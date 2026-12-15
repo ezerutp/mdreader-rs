@@ -9,12 +9,14 @@
 //! se asignan mientras se emite el HTML, asi el `id` y el indice no pueden
 //! divergir.
 
+use std::path::Path;
+
 use pulldown_cmark::{CodeBlockKind, CowStr, Event, Options, Parser, Tag, TagEnd};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::highlight;
-use crate::sanitize::sanitize;
+use crate::sanitize::sanitize_document;
 use crate::toc::{build_tree, Heading, SlugAllocator, TocNode};
 
 /// Palabras por minuto para estimar el tiempo de lectura de un texto tecnico.
@@ -39,6 +41,12 @@ pub struct RenderResult {
 
 /// Convierte un documento Markdown en HTML saneado mas sus metadatos.
 pub fn render(markdown: &str) -> RenderResult {
+    render_with(markdown, None)
+}
+
+/// Igual que `render`, con las imagenes relativas resueltas contra `base_dir`
+/// (la carpeta del documento).
+pub fn render_with(markdown: &str, base_dir: Option<&Path>) -> RenderResult {
     let mut state = State::default();
     let mut events: Vec<Event> = Vec::new();
 
@@ -52,10 +60,17 @@ pub fn render(markdown: &str) -> RenderResult {
 
     let mut result = state.result;
     let front = front_matter_html(&result.front_matter, &result.front_matter_raw);
-    result.html = sanitize(&(front + &body));
+    let sanitized = sanitize_document(&(front + &body), base_dir);
+    result.html = sanitized.html;
+    result.remote_images = sanitized.remote_images;
     result.toc = build_tree(&result.headings);
-    result.title = declared_title(&result.front_matter)
-        .or_else(|| result.headings.iter().find(|h| h.level == 1).map(|h| h.text.clone()));
+    result.title = declared_title(&result.front_matter).or_else(|| {
+        result
+            .headings
+            .iter()
+            .find(|h| h.level == 1)
+            .map(|h| h.text.clone())
+    });
     result.reading_minutes = result.words.div_ceil(WORDS_PER_MINUTE);
     result
 }
@@ -126,9 +141,11 @@ impl State {
             Event::Start(Tag::MetadataBlock(_)) => self.in_front_matter = true,
             Event::Start(Tag::CodeBlock(kind)) => {
                 let lang = match kind {
-                    CodeBlockKind::Fenced(info) => {
-                        info.split_whitespace().next().unwrap_or("").to_ascii_lowercase()
-                    }
+                    CodeBlockKind::Fenced(info) => info
+                        .split_whitespace()
+                        .next()
+                        .unwrap_or("")
+                        .to_ascii_lowercase(),
                     CodeBlockKind::Indented => String::new(),
                 };
                 self.code = Some((lang, String::new()));
@@ -144,14 +161,12 @@ impl State {
                     let anchor = self.slugs.allocate(&text);
                     out[marker] = Event::Html(format!("<h{level} id=\"{anchor}\">").into());
                     out.push(Event::Html(format!("</h{level}>\n").into()));
-                    self.result.headings.push(Heading { level, text, anchor });
+                    self.result.headings.push(Heading {
+                        level,
+                        text,
+                        anchor,
+                    });
                 }
-            }
-            Event::Start(Tag::Image { ref dest_url, .. }) => {
-                if is_remote(dest_url) {
-                    self.result.remote_images += 1;
-                }
-                out.push(event);
             }
             Event::Start(Tag::Link { .. }) => {
                 self.link_depth += 1;
@@ -247,7 +262,11 @@ fn linkify(text: &str) -> Option<String> {
         }
         found = true;
         let url = &tail[..end];
-        let href = if url.starts_with("www.") { format!("https://{url}") } else { url.to_string() };
+        let href = if url.starts_with("www.") {
+            format!("https://{url}")
+        } else {
+            url.to_string()
+        };
         html.push_str(&escape(&rest[..start]));
         html.push_str(&format!(
             "<a href=\"{}\">{}</a>",
@@ -282,7 +301,9 @@ fn url_end(text: &str) -> usize {
         .unwrap_or(text.len());
     loop {
         let url = &text[..end];
-        let Some(last) = url.chars().last() else { return 0 };
+        let Some(last) = url.chars().last() else {
+            return 0;
+        };
         let unbalanced = last == ')' && url.matches('(').count() < url.matches(')').count();
         if ".,:;!?'*_".contains(last) || unbalanced {
             end -= last.len_utf8();
@@ -290,26 +311,13 @@ fn url_end(text: &str) -> usize {
             break;
         }
     }
-    let scheme_only = ["https://", "http://", "www."].iter().any(|p| text[..end] == **p);
-    if scheme_only { 0 } else { end }
-}
-
-/// True si el recurso sale a la red: un esquema que no es de la maquina, o
-/// una URL relativa al protocolo (`//cdn/x.png`).
-fn is_remote(src: &str) -> bool {
-    let src = src.trim();
-    if src.starts_with("//") {
-        return true;
-    }
-    match src.split_once(':') {
-        Some((scheme, _))
-            if !scheme.is_empty()
-                && scheme.chars().all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c)) =>
-        {
-            // Una letra sola es una unidad de Windows (`C:\...`), no un esquema.
-            scheme.len() > 1 && !matches!(scheme.to_ascii_lowercase().as_str(), "file" | "data")
-        }
-        _ => false,
+    let scheme_only = ["https://", "http://", "www."]
+        .iter()
+        .any(|p| text[..end] == **p);
+    if scheme_only {
+        0
+    } else {
+        end
     }
 }
 
@@ -349,11 +357,20 @@ fn front_matter_html(data: &Map<String, Value>, raw: &str) -> String {
         return String::new();
     }
     if data.is_empty() {
-        return format!("<div class=\"front-matter\"><pre>{}</pre></div>\n", escape(raw.trim()));
+        return format!(
+            "<div class=\"front-matter\"><pre>{}</pre></div>\n",
+            escape(raw.trim())
+        );
     }
     let rows: String = data
         .iter()
-        .map(|(key, value)| format!("<dt>{}</dt><dd>{}</dd>", escape(key), escape(&format_value(value))))
+        .map(|(key, value)| {
+            format!(
+                "<dt>{}</dt><dd>{}</dd>",
+                escape(key),
+                escape(&format_value(value))
+            )
+        })
         .collect();
     format!("<div class=\"front-matter\"><dl>{rows}</dl></div>\n")
 }
@@ -365,7 +382,11 @@ fn format_value(value: &Value) -> String {
         Value::Bool(false) => "no".into(),
         Value::String(s) => s.clone(),
         Value::Number(n) => n.to_string(),
-        Value::Array(items) => items.iter().map(format_value).collect::<Vec<_>>().join(", "),
+        Value::Array(items) => items
+            .iter()
+            .map(format_value)
+            .collect::<Vec<_>>()
+            .join(", "),
         Value::Object(map) => map
             .iter()
             .map(|(k, v)| format!("{k}: {}", format_value(v)))
@@ -438,7 +459,11 @@ mod tests {
     fn mermaid_no_se_colorea() {
         let result = render("```mermaid\ngraph TD\n  A-->B\n```");
         assert!(result.has_mermaid);
-        assert!(result.html.contains("<pre class=\"mermaid\">"), "{}", result.html);
+        assert!(
+            result.html.contains("<pre class=\"mermaid\">"),
+            "{}",
+            result.html
+        );
         assert!(!result.html.contains("hl-"));
     }
 
@@ -446,8 +471,16 @@ mod tests {
     fn math_inline_y_bloque() {
         let result = render("Inline $x^2$ y\n\n$$\n\\int x\n$$");
         assert!(result.has_math);
-        assert!(result.html.contains("class=\"math inline\""), "{}", result.html);
-        assert!(result.html.contains("class=\"math block\""), "{}", result.html);
+        assert!(
+            result.html.contains("class=\"math inline\""),
+            "{}",
+            result.html
+        );
+        assert!(
+            result.html.contains("class=\"math block\""),
+            "{}",
+            result.html
+        );
     }
 
     #[test]
@@ -460,7 +493,10 @@ mod tests {
     #[test]
     fn front_matter() {
         let result = render("---\ntitle: Hola\ntags: [a, b]\nborrador: true\n---\n\n# Otro");
-        assert_eq!(result.front_matter.get("title").and_then(Value::as_str), Some("Hola"));
+        assert_eq!(
+            result.front_matter.get("title").and_then(Value::as_str),
+            Some("Hola")
+        );
         assert_eq!(result.title.as_deref(), Some("Hola"));
         assert!(result.html.contains("<dd>a, b</dd>"), "{}", result.html);
         assert!(result.html.contains("<dd>sí</dd>"), "{}", result.html);
@@ -471,19 +507,32 @@ mod tests {
         let result = render("---\ntitle: [sin cerrar\n---\n\n# Titulo");
         assert!(result.front_matter.is_empty());
         assert!(result.html.contains("Titulo"));
-        assert!(result.html.contains("<pre>title: [sin cerrar</pre>"), "{}", result.html);
+        assert!(
+            result.html.contains("<pre>title: [sin cerrar</pre>"),
+            "{}",
+            result.html
+        );
     }
 
     #[test]
     fn titulo_cae_al_primer_h1() {
-        assert_eq!(render("## Antes\n\n# Primero\n\n# Segundo").title.as_deref(), Some("Primero"));
+        assert_eq!(
+            render("## Antes\n\n# Primero\n\n# Segundo")
+                .title
+                .as_deref(),
+            Some("Primero")
+        );
     }
 
     #[test]
     fn anclas_en_el_html_y_en_el_indice() {
         let result = render("## Instalación");
         assert_eq!(result.headings[0].anchor, "instalacion");
-        assert!(result.html.contains("id=\"instalacion\""), "{}", result.html);
+        assert!(
+            result.html.contains("id=\"instalacion\""),
+            "{}",
+            result.html
+        );
     }
 
     #[test]
@@ -497,7 +546,11 @@ mod tests {
     fn texto_del_indice_sin_marcas() {
         let result = render("## Instalar **rapido** con `pip`");
         assert_eq!(result.headings[0].text, "Instalar rapido con pip");
-        assert!(result.html.contains("<strong>rapido</strong>"), "{}", result.html);
+        assert!(
+            result.html.contains("<strong>rapido</strong>"),
+            "{}",
+            result.html
+        );
     }
 
     #[test]
@@ -506,6 +559,13 @@ mod tests {
         assert_eq!(result.toc.len(), 1);
         assert_eq!(result.toc[0].children.len(), 2);
         assert_eq!(result.toc[0].children[0].children[0].heading.text, "C");
+    }
+
+    #[test]
+    fn html_crudo_con_imagen_remota_tambien_cuenta() {
+        let result = render("<p align=\"center\"><img src=\"https://img.shields.io/x.svg\"></p>");
+        assert_eq!(result.remote_images, 1);
+        assert!(result.html.contains("mdremote:"), "{}", result.html);
     }
 
     #[test]
@@ -519,9 +579,15 @@ mod tests {
     #[test]
     fn urls_sueltas_se_vuelven_links() {
         let out = html("ver https://example.com/a_(b). y www.rust-lang.org");
-        assert!(out.contains("<a href=\"https://example.com/a_(b)\">"), "{out}");
+        assert!(
+            out.contains("<a href=\"https://example.com/a_(b)\">"),
+            "{out}"
+        );
         assert!(out.contains("</a>. y"), "{out}");
-        assert!(out.contains("<a href=\"https://www.rust-lang.org\">www.rust-lang.org</a>"), "{out}");
+        assert!(
+            out.contains("<a href=\"https://www.rust-lang.org\">www.rust-lang.org</a>"),
+            "{out}"
+        );
     }
 
     #[test]
@@ -557,7 +623,10 @@ mod tests {
         let md = include_str!("../tests/fixtures/completo.md");
         let result = render(md);
         assert!(result.has_math && result.has_mermaid);
-        assert!(!result.html.contains("<script"), "el fixture trae un script que debe quedar neutralizado");
+        assert!(
+            !result.html.contains("<script"),
+            "el fixture trae un script que debe quedar neutralizado"
+        );
         assert!(result.headings.len() > 5);
         assert!(result.remote_images >= 1);
     }

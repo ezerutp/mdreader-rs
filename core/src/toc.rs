@@ -65,7 +65,11 @@ impl SlugAllocator {
     pub fn allocate(&mut self, text: &str) -> String {
         let base = slugify(text);
         let seen = self.counts.entry(base.clone()).or_insert(0);
-        let anchor = if *seen == 0 { base } else { format!("{base}-{seen}") };
+        let anchor = if *seen == 0 {
+            base
+        } else {
+            format!("{base}-{seen}")
+        };
         *seen += 1;
         anchor
     }

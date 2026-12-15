@@ -22,6 +22,9 @@ Es un lector primero. La edición existe, pero como un modo aparte que se activa
 | **Editar** | Modo opcional con vista previa en vivo (`Ctrl+E`) |
 | **Sin red** | Nada se carga de internet; las imágenes remotas se bloquean salvo que las permitas |
 
+Atajos: `Ctrl+O` abrir · `Ctrl+W` cerrar pestaña · `Ctrl+Tab` cambiar de pestaña · `Alt+←/→` atrás y adelante ·
+`Ctrl+B` panel · `Ctrl+Shift+W` ancho completo · `Ctrl+±` / `Ctrl+0` zoom · `Ctrl+Shift+T` tema.
+
 ## Desarrollo
 
 Dependencias de sistema (WebKitGTK):
@@ -62,6 +65,20 @@ así que el binario pesa pocos megas en vez de arrastrar un Chromium entero.
 
 KaTeX y Mermaid se descargan una vez con `scripts/fetch-vendor.sh` y quedan dentro del binario. El lector
 bloquea la red, así que cargarlos de un CDN sería justo lo que el bloqueo rompe.
+
+### Imágenes locales por un protocolo propio, remotas bloqueadas
+
+Las imágenes locales no se cargan con `file://`: se piden por `mdimg://`, cuyo manejador solo entrega
+archivos con extensión de imagen, así que un documento no puede usarlo para leer otra cosa del disco.
+Las remotas se reescriben a `mdremote:` en el núcleo, un esquema que la CSP no permite, y no generan
+ninguna petición hasta que se permiten para ese documento. Así un píxel de seguimiento no sabe cuándo
+abriste el archivo.
+
+### Los links pasan por Rust
+
+La interfaz no tiene permisos de plugins. Abrir un link, un archivo o el diálogo de abrir es un comando
+de Rust que decide qué se permite: los `.md` se abren adentro, la web va al navegador y un ejecutable
+nunca se lanza desde un documento.
 
 ### Renderizador DMA-BUF apagado
 

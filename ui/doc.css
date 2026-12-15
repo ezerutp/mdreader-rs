@@ -1,0 +1,325 @@
+/* Hoja del documento.
+ *
+ * Scroll continuo sobre una hoja centrada. Los colores salen de tokens.css;
+ * los del codigo coloreado los inyecta la app (highlight_css) con clases hl-.
+ * El tamano de letra depende de --doc-zoom, asi el zoom agranda el documento
+ * y no la interfaz.
+ */
+
+:root {
+  --doc-zoom: 1;
+  --paper-width: 760px;
+  --line: 1.7;
+}
+
+.doc-wrap { padding: 36px 32px 96px; }
+
+.paper {
+  max-width: var(--paper-width);
+  margin: 0 auto;
+  padding: 72px 72px 80px;
+  background: var(--bg-paper);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--ink-body);
+  font: calc(16px * var(--doc-zoom)) / var(--line) var(--font-ui);
+  overflow-wrap: break-word;
+}
+
+.app.full-width .doc-wrap { padding: 0; }
+.app.full-width .paper {
+  max-width: none;
+  min-height: 100%;
+  border: 0;
+  border-radius: 0;
+  padding: 48px 64px 80px;
+}
+
+.paper > :first-child { margin-top: 0; }
+
+/* ===== Tipografia ======================================================== */
+
+.paper h1, .paper h2, .paper h3, .paper h4, .paper h5, .paper h6 {
+  margin: 1.9em 0 0.65em;
+  line-height: 1.3;
+  font-weight: 650;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+  scroll-margin-top: 20px;
+}
+.paper h1 { font-size: 2em; font-weight: 700; letter-spacing: -0.02em; }
+.paper h2 {
+  font-size: 1.5em;
+  padding-bottom: 0.35em;
+  border-bottom: 1px solid var(--border);
+}
+.paper h3 { font-size: 1.22em; }
+.paper h4 { font-size: 1.05em; }
+.paper h5 { font-size: 0.95em; color: var(--ink-soft); }
+.paper h6 { font-size: 0.85em; color: var(--ink-faint); text-transform: uppercase; letter-spacing: 0.05em; }
+
+.paper p { margin: 0 0 1.1em; }
+.paper strong { font-weight: 650; color: var(--ink); }
+.paper a { color: var(--accent); text-decoration: none; cursor: pointer; }
+.paper a:hover { text-decoration: underline; text-underline-offset: 2px; }
+/* Un link a otro .md se navega adentro: se marca distinto para que se note
+ * que no abre el navegador. */
+.paper a.is-internal { text-decoration: underline dotted; text-underline-offset: 3px; }
+.paper hr { height: 1px; border: 0; background: var(--border); margin: 2.4em 0; }
+.paper mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 0.15em; }
+.paper small { font-size: 0.86em; color: var(--ink-soft); }
+.paper abbr[title] { text-decoration: underline dotted; }
+
+/* Destello en la seccion a la que se salta desde el indice o un link. */
+.paper .is-target { animation: target-flash 1.4s ease-out; border-radius: 4px; }
+@keyframes target-flash {
+  from { background: var(--accent-soft); }
+  to { background: transparent; }
+}
+
+/* ===== Listas ============================================================ */
+
+.paper ul, .paper ol { margin: 0 0 1.1em; padding-left: 1.6em; }
+.paper li { margin: 0.25em 0; }
+.paper li > ul, .paper li > ol { margin: 0.25em 0; }
+.paper li::marker { color: var(--ink-faint); }
+.paper dl { margin: 0 0 1.1em; }
+.paper dt { font-weight: 650; color: var(--ink); margin-top: 0.8em; }
+.paper dd { margin: 0.2em 0 0 1.4em; color: var(--ink-soft); }
+
+/* Solo el item con casilla pierde la vineta; sangria colgante y no flex, si
+ * no cada trozo de texto y cada `code` del item se vuelve una columna. */
+.paper li:has(> input[type="checkbox"]) {
+  list-style: none;
+  position: relative;
+  margin-left: -1.35em;
+  padding-left: 1.6em;
+}
+.paper li > input[type="checkbox"] {
+  appearance: none;
+  position: absolute;
+  left: 0;
+  top: calc((var(--line) * 1em - 1em) / 2);
+  width: 1em;
+  height: 1em;
+  margin: 0;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 4px;
+}
+.paper li > input[type="checkbox"]:checked { background: var(--accent); border-color: var(--accent); }
+.paper li > input[type="checkbox"]:checked::after {
+  content: "";
+  position: absolute;
+  left: 0.28em;
+  top: 0.08em;
+  width: 0.26em;
+  height: 0.52em;
+  border: solid var(--accent-ink);
+  border-width: 0 2px 2px 0;
+  transform: rotate(42deg);
+}
+
+/* ===== Cita ============================================================== */
+
+.paper blockquote {
+  margin: 0 0 1.2em;
+  padding: 0.75em 1em;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+  background: var(--accent-tint);
+  color: var(--ink-body);
+}
+.paper blockquote > :last-child { margin-bottom: 0; }
+
+/* ===== Codigo ============================================================ */
+
+.paper code, .paper kbd, .paper samp, .paper var { font-family: var(--font-mono); font-size: 0.875em; }
+
+.paper :not(pre) > code {
+  padding: 0.12em 0.4em;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-code);
+  color: var(--ink);
+  white-space: break-spaces;
+}
+
+.paper kbd {
+  padding: 0.1em 0.4em;
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--bg-code);
+}
+
+.paper .code-block { position: relative; margin: 0 0 1.25em; }
+.paper pre {
+  margin: 0 0 1.25em;
+  padding: 1em 1.1em;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-code);
+  color: var(--ink);
+  overflow-x: auto;
+  line-height: 1.6;
+}
+.paper .code-block pre { margin: 0; padding-right: 9em; }
+.paper pre code { font-size: 0.875em; white-space: pre; background: none; border: 0; padding: 0; }
+
+/* Etiqueta y boton Copiar, arriba a la derecha; los pone app.js. */
+.code-tools {
+  position: absolute;
+  z-index: 1;
+  top: 0.6em;
+  right: 0.6em;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 500 11px/1 var(--font-ui);
+  user-select: none;
+}
+.code-lang { color: var(--ink-faint); letter-spacing: 0.06em; text-transform: uppercase; }
+.code-copy {
+  padding: 5px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--bg-raised);
+  color: var(--ink-soft);
+  font: inherit;
+}
+.code-copy:hover { color: var(--ink); }
+.code-copy.is-done { color: var(--success); }
+
+.paper pre.mermaid {
+  display: flex;
+  justify-content: center;
+  background: transparent;
+  border-style: dashed;
+  line-height: 1.3;
+}
+.paper pre.mermaid svg { max-width: 100%; height: auto; }
+
+.paper .math.block { display: block; margin: 0 0 1.1em; overflow-x: auto; overflow-y: hidden; text-align: center; }
+
+/* ===== Tablas ============================================================ */
+
+.table-scroll {
+  margin: 0 0 1.25em;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow-x: auto;
+}
+.paper table { width: 100%; border-collapse: collapse; font-size: 0.94em; }
+.paper th, .paper td {
+  padding: 0.6em 0.9em;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+.paper tr:last-child td { border-bottom: 0; }
+.paper th { color: var(--ink); font-weight: 600; white-space: nowrap; background: var(--bg-code); }
+.paper tbody tr:nth-child(even) { background: var(--zebra); }
+
+/* ===== Imagenes ========================================================== */
+
+.paper img { max-width: 100%; height: auto; border-radius: 4px; }
+.paper figure { margin: 0 0 1.25em; text-align: center; }
+.paper figcaption { margin-top: 0.5em; font-size: 0.86em; color: var(--ink-soft); }
+
+.remote-blocked {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  max-width: 100%;
+  padding: 0.35em 0.7em;
+  border: 1px dashed var(--border-strong);
+  border-radius: 6px;
+  color: var(--ink-faint);
+  font: 12px/1.4 var(--font-ui);
+  vertical-align: middle;
+}
+.remote-blocked .icon { width: 14px; height: 14px; }
+.remote-blocked span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.remote-notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 2em;
+  padding: 10px 12px 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-raised);
+  color: var(--ink-soft);
+  font: 13px/1.4 var(--font-ui);
+  user-select: none;
+}
+.remote-notice .icon { color: var(--ink-faint); }
+.remote-notice span { flex: 1; }
+.remote-notice button {
+  padding: 5px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg-paper);
+  color: var(--ink);
+  font: 500 12.5px/1 var(--font-ui);
+}
+.remote-notice button:hover { border-color: var(--accent); }
+
+/* ===== Desplegables ====================================================== */
+
+.paper details {
+  margin: 0 0 1.25em;
+  padding: 0.7em 1em;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.paper summary { cursor: pointer; font-weight: 600; color: var(--ink); }
+.paper details[open] > summary {
+  margin-bottom: 0.7em;
+  padding-bottom: 0.5em;
+  border-bottom: 1px solid var(--border);
+}
+
+/* ===== Notas al pie ====================================================== */
+
+.paper .footnote-reference { font-size: 0.75em; }
+.paper .footnote-definition {
+  display: flex;
+  gap: 0.6em;
+  margin-top: 0.6em;
+  font-size: 0.9em;
+  color: var(--ink-soft);
+}
+.paper .footnote-definition:first-of-type {
+  margin-top: 3em;
+  padding-top: 1.2em;
+  border-top: 1px solid var(--border);
+}
+.paper .footnote-definition p { margin: 0; }
+.paper .footnote-definition-label { color: var(--ink-faint); }
+
+/* ===== Front matter ====================================================== */
+
+.paper .front-matter {
+  margin: 0 0 2.2em;
+  padding: 0.8em 1em;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-code);
+  font-size: 0.86em;
+}
+.paper .front-matter dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.3em 1.2em;
+  margin: 0;
+}
+.paper .front-matter dt { margin: 0; color: var(--ink-faint); font-weight: 500; }
+.paper .front-matter dd { margin: 0; color: var(--ink); }
+.paper .front-matter pre { margin: 0; padding: 0; border: 0; background: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .doc-scroll { scroll-behavior: auto; }
+  .paper .is-target { animation: none; }
+}

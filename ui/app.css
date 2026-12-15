@@ -7,6 +7,9 @@
 
 * { box-sizing: border-box; }
 
+/* Varios bloques usan display: flex o grid, que le gana al hidden del navegador. */
+[hidden] { display: none !important; }
+
 :root {
   --font-ui: "Adwaita Sans", "Inter", "Cantarell", system-ui, sans-serif;
   --font-mono: "Adwaita Mono", "JetBrains Mono", "Noto Sans Mono", ui-monospace, monospace;
@@ -115,22 +118,51 @@ kbd {
   min-width: 0;
 }
 
+.tab-list {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+}
+
 .tab {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   height: 30px;
-  padding: 0 10px;
+  min-width: 0;
+  max-width: 200px;
+  padding: 0 6px 0 9px;
+  border: 1px solid transparent;
   border-radius: var(--radius);
   color: var(--ink-soft);
   white-space: nowrap;
+  flex: 0 1 auto;
 }
+.tab:hover { background: var(--bg-hover); color: var(--ink); }
 .tab.is-active {
   background: var(--bg-raised);
-  border: 1px solid var(--border);
+  border-color: var(--border);
   color: var(--ink);
   font-weight: 500;
 }
+.tab .icon { color: var(--ink-faint); }
+.tab.is-active .icon { color: var(--accent); }
+.tab-name { overflow: hidden; text-overflow: ellipsis; }
+.tab-home { padding-right: 10px; }
+.tab-close {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  color: var(--ink-faint);
+  visibility: hidden;
+}
+.tab:hover .tab-close, .tab.is-active .tab-close { visibility: visible; }
+.tab-close:hover { background: var(--bg-hover); color: var(--ink); }
+.tab-close .icon { width: 12px; height: 12px; color: inherit; }
 
 .search-field {
   display: flex;
@@ -194,10 +226,17 @@ kbd {
 .sidebar {
   width: var(--sidebar-w);
   flex: none;
-  padding: 14px 10px 12px;
+  display: flex;
+  flex-direction: column;
   background: var(--bg-sidebar);
   border-right: 1px solid var(--border);
+  min-height: 0;
+}
+.sidebar-scroll {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  padding: 14px 10px 12px;
 }
 .app.no-sidebar .sidebar { display: none; }
 
@@ -214,21 +253,141 @@ kbd {
   color: var(--ink-faint);
 }
 
+.section-title .count {
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.mono { font-family: var(--font-mono); }
+
 .sidebar-empty {
   margin: 6px 8px;
   color: var(--ink-faint);
 }
 
+/* Indice y carpeta comparten la forma de fila. */
+.toc, .folder { display: flex; flex-direction: column; gap: 1px; margin-top: 4px; }
+.row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: var(--ink-soft);
+  text-align: left;
+  width: 100%;
+}
+.row:hover { background: var(--bg-hover); color: var(--ink); }
+.row-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.toc .row.level-1 { color: var(--ink); font-weight: 600; }
+.toc .row.is-current {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 500;
+}
+.toc .row.is-current::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+
+.folder-section {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.folder .row .icon { color: var(--ink-faint); }
+.folder .row.is-current { background: var(--bg-raised); color: var(--ink); font-weight: 500; }
+.folder .row.is-current .icon { color: var(--accent); }
+.folder .chevron { width: 12px; height: 12px; transition: transform 120ms ease; }
+.folder .is-open > .row .chevron { transform: rotate(90deg); }
+.folder .children { display: none; flex-direction: column; gap: 1px; }
+.folder .is-open > .children { display: flex; }
+
+.read-card {
+  margin: 0 10px 10px;
+  padding: 11px 12px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-raised);
+}
+.read-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+.read-row span:last-child { color: var(--ink-faint); }
+.read-bar {
+  height: 4px;
+  margin-top: 9px;
+  border-radius: 2px;
+  background: var(--bg-hover);
+  overflow: hidden;
+}
+.read-fill { height: 100%; width: 0; background: var(--accent); border-radius: 2px; }
+
 .canvas {
+  position: relative;
   flex: 1;
   min-width: 0;
   background: var(--bg-canvas);
-  overflow: auto;
-  display: grid;
-  place-items: center;
+}
+
+/* Cada pestana tiene su propio scroller: cambiar de pestana conserva el
+ * scroll, los diagramas y las formulas ya dibujados. */
+.doc-scroll {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scroll-behavior: smooth;
+  user-select: text;
+}
+
+.progress-line {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  height: 2px;
+  width: 0;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.toast {
+  position: absolute;
+  z-index: 5;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  max-width: min(560px, 90%);
+  padding: 9px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg-raised);
+  color: var(--ink);
+  box-shadow: 0 8px 24px var(--scrim);
 }
 
 .empty-state {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   text-align: center;
   color: var(--ink-faint);
 }
@@ -266,7 +425,11 @@ kbd {
   background: var(--bg-app);
   font-size: 11.5px;
   color: var(--ink-faint);
+  white-space: nowrap;
+  overflow: hidden;
 }
+.statusbar .mono { font-size: 11px; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.app:not(.has-doc) .doc-only { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }

@@ -13,18 +13,76 @@
 //! descarta conservando su texto, en vez de mostrarse escapada. Es lo que hace
 //! ammonia, que parsea con html5ever igual que un navegador.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 
 use ammonia::Builder;
-use once_cell::sync::Lazy;
+
+use crate::images;
 
 /// Etiquetas que aportan al documento y no ejecutan nada.
 const TAGS: &[&str] = &[
-    "a", "abbr", "b", "blockquote", "br", "caption", "cite", "code", "col", "colgroup", "dd",
-    "del", "details", "div", "dl", "dt", "em", "figcaption", "figure", "h1", "h2", "h3", "h4",
-    "h5", "h6", "hr", "i", "img", "input", "ins", "kbd", "li", "mark", "ol", "p", "picture",
-    "pre", "q", "s", "samp", "section", "small", "source", "span", "strong", "sub", "summary",
-    "sup", "table", "tbody", "td", "tfoot", "th", "thead", "tr", "u", "ul", "var",
+    "a",
+    "abbr",
+    "b",
+    "blockquote",
+    "br",
+    "caption",
+    "cite",
+    "code",
+    "col",
+    "colgroup",
+    "dd",
+    "del",
+    "details",
+    "div",
+    "dl",
+    "dt",
+    "em",
+    "figcaption",
+    "figure",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "hr",
+    "i",
+    "img",
+    "input",
+    "ins",
+    "kbd",
+    "li",
+    "mark",
+    "ol",
+    "p",
+    "picture",
+    "pre",
+    "q",
+    "s",
+    "samp",
+    "section",
+    "small",
+    "source",
+    "span",
+    "strong",
+    "sub",
+    "summary",
+    "sup",
+    "table",
+    "tbody",
+    "td",
+    "tfoot",
+    "th",
+    "thead",
+    "tr",
+    "u",
+    "ul",
+    "var",
 ];
 
 /// Etiquetas que se descartan junto con su contenido. Sin esto, quitar solo
@@ -56,14 +114,71 @@ const TAG_ATTRS: &[(&str, &[&str])] = &[
 /// Propiedades de `style` que se conservan. Es una lista blanca a proposito:
 /// `position: fixed` o `z-index` dejarian a un documento tapar la interfaz.
 const STYLE_PROPS: &[&str] = &[
-    "text-align", "vertical-align", "width", "height", "max-width", "min-width", "color",
-    "background-color", "font-weight", "font-style", "font-size", "text-decoration",
-    "margin", "margin-top", "margin-right", "margin-bottom", "margin-left", "padding",
-    "padding-top", "padding-right", "padding-bottom", "padding-left", "border", "border-radius",
-    "float", "white-space",
+    "text-align",
+    "vertical-align",
+    "width",
+    "height",
+    "max-width",
+    "min-width",
+    "color",
+    "background-color",
+    "font-weight",
+    "font-style",
+    "font-size",
+    "text-decoration",
+    "margin",
+    "margin-top",
+    "margin-right",
+    "margin-bottom",
+    "margin-left",
+    "padding",
+    "padding-top",
+    "padding-right",
+    "padding-bottom",
+    "padding-left",
+    "border",
+    "border-radius",
+    "float",
+    "white-space",
 ];
 
-static SANITIZER: Lazy<Builder<'static>> = Lazy::new(|| {
+/// Resultado de sanear un documento.
+pub struct Sanitized {
+    pub html: String,
+    /// Imagenes que saldrian a la red, ya bloqueadas en el HTML.
+    pub remote_images: usize,
+}
+
+/// Limpia un fragmento HTML con la lista blanca.
+pub fn sanitize(html: &str) -> String {
+    sanitize_document(html, None).html
+}
+
+/// Limpia el HTML de un documento y reescribe sus imagenes: las relativas se
+/// resuelven contra `base_dir` y se sirven por el protocolo propio; las
+/// remotas quedan bloqueadas (ver `images`).
+pub fn sanitize_document(html: &str, base_dir: Option<&Path>) -> Sanitized {
+    // ammonia pide un filtro 'static: la carpeta y el contador van por valor.
+    let remote = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&remote);
+    let base_dir: Option<PathBuf> = base_dir.map(Path::to_path_buf);
+    let html = builder(move |element, attribute, value| {
+        filter_attribute(element, attribute, value, base_dir.as_deref(), &counter)
+    })
+    .clean(html)
+    .to_string();
+    Sanitized {
+        html,
+        remote_images: remote.load(Ordering::Relaxed),
+    }
+}
+
+/// El builder se arma en cada llamada porque el filtro depende del documento.
+/// Cuesta unos microsegundos, nada al lado del parseo.
+fn builder<F>(filter: F) -> Builder<'static>
+where
+    F: for<'u> Fn(&str, &str, &'u str) -> Option<Cow<'u, str>> + Send + Sync + 'static,
+{
     let tag_attrs: HashMap<&str, HashSet<&str>> = TAG_ATTRS
         .iter()
         .map(|(tag, attrs)| (*tag, attrs.iter().copied().collect()))
@@ -75,30 +190,49 @@ static SANITIZER: Lazy<Builder<'static>> = Lazy::new(|| {
         .clean_content_tags(DROP_WITH_CONTENT.iter().copied().collect())
         .generic_attributes(GENERIC_ATTRS.iter().copied().collect())
         .tag_attributes(tag_attrs)
-        .url_schemes(["http", "https", "mailto", "tel", "file", "data"].into_iter().collect())
+        .url_schemes(
+            ["http", "https", "mailto", "tel", "file", "data"]
+                .into_iter()
+                .collect(),
+        )
         .link_rel(None)
         .strip_comments(true)
-        .attribute_filter(filter_attribute);
+        .attribute_filter(filter);
     builder
-});
-
-/// Limpia un fragmento HTML con la lista blanca.
-pub fn sanitize(html: &str) -> String {
-    SANITIZER.clean(html).to_string()
 }
 
-fn filter_attribute<'a>(
+/// Corre despues de que ammonia valido los esquemas de las URLs, asi que lo
+/// que se reescribe aca ya paso la lista blanca.
+fn filter_attribute<'v>(
     element: &str,
     attribute: &str,
-    value: &'a str,
-) -> Option<std::borrow::Cow<'a, str>> {
+    value: &'v str,
+    base_dir: Option<&Path>,
+    remote: &AtomicUsize,
+) -> Option<Cow<'v, str>> {
     match attribute {
         // `data:` solo como imagen: `data:text/html` ejecuta HTML con el origen
         // de la pagina.
-        "src" | "href" | "srcset" if is_data_url(value) => {
-            (element != "a" && value.trim_start()[5..].to_ascii_lowercase().starts_with("image/"))
-                .then(|| value.into())
-        }
+        "src" | "href" | "srcset" if is_data_url(value) => (element != "a"
+            && value.trim_start()[5..]
+                .to_ascii_lowercase()
+                .starts_with("image/"))
+        .then(|| value.into()),
+        "src" if element == "img" => Some(rewrite_image(value, base_dir, remote)),
+        "srcset" => Some(
+            value
+                .split(',')
+                .map(|candidate| {
+                    let candidate = candidate.trim();
+                    let (url, descriptor) = candidate.split_once(' ').unwrap_or((candidate, ""));
+                    format!("{} {descriptor}", rewrite_image(url, base_dir, remote))
+                        .trim()
+                        .to_string()
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+                .into(),
+        ),
         "style" => clean_style(value).map(Into::into),
         // Una casilla de tarea es lo unico que el documento puede poner como input.
         "type" if element == "input" => Some("checkbox".into()),
@@ -106,8 +240,18 @@ fn filter_attribute<'a>(
     }
 }
 
+fn rewrite_image<'v>(src: &'v str, base_dir: Option<&Path>, remote: &AtomicUsize) -> Cow<'v, str> {
+    if images::is_remote(src) {
+        remote.fetch_add(1, Ordering::Relaxed);
+    }
+    images::rewrite_src(src, base_dir).map_or(Cow::Borrowed(src), Cow::Owned)
+}
+
 fn is_data_url(value: &str) -> bool {
-    value.trim_start().get(..5).is_some_and(|s| s.eq_ignore_ascii_case("data:"))
+    value
+        .trim_start()
+        .get(..5)
+        .is_some_and(|s| s.eq_ignore_ascii_case("data:"))
 }
 
 /// Conserva solo las declaraciones de propiedades permitidas y sin `url()`,
@@ -132,7 +276,48 @@ fn clean_style(value: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::sanitize;
+    use super::{sanitize, sanitize_document};
+    use std::path::Path;
+
+    #[test]
+    fn imagenes_remotas_bloqueadas_y_contadas() {
+        let out = sanitize_document(
+            "<img src=\"https://t.co/p.gif\"><picture><source srcset=\"https://x/a.png 2x, b.png\"></picture>",
+            Some(Path::new("/doc")),
+        );
+        assert_eq!(out.remote_images, 2);
+        assert!(!out.html.contains("src=\"https:"), "{}", out.html);
+        assert!(
+            out.html.contains("mdremote:https://t.co/p.gif"),
+            "{}",
+            out.html
+        );
+        assert!(
+            out.html
+                .contains("mdremote:https://x/a.png 2x, mdimg://localhost/doc/b.png"),
+            "{}",
+            out.html
+        );
+    }
+
+    #[test]
+    fn imagen_local_por_el_protocolo_propio() {
+        let out = sanitize_document(
+            "<p align=\"center\"><img src=\"logo.png\"></p>",
+            Some(Path::new("/r")),
+        );
+        assert!(
+            out.html.contains("src=\"mdimg://localhost/r/logo.png\""),
+            "{}",
+            out.html
+        );
+    }
+
+    #[test]
+    fn links_no_se_tocan() {
+        let out = sanitize_document("<a href=\"otro.md\">x</a>", Some(Path::new("/r")));
+        assert!(out.html.contains("href=\"otro.md\""), "{}", out.html);
+    }
 
     #[test]
     fn script_se_descarta_con_su_contenido() {

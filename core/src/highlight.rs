@@ -46,7 +46,9 @@ pub fn highlight(code: &str, lang: &str) -> Option<String> {
     let syntax = SYNTAXES.find_syntax_by_token(token)?;
     let mut generator = ClassedHTMLGenerator::new_with_class_style(syntax, &SYNTAXES, CLASS_STYLE);
     for line in LinesWithEndings::from(code) {
-        generator.parse_html_for_line_which_includes_newline(line).ok()?;
+        generator
+            .parse_html_for_line_which_includes_newline(line)
+            .ok()?;
     }
     Some(generator.finalize())
 }
@@ -57,9 +59,13 @@ pub fn css() -> String {
     let themes = ThemeSet::load_defaults();
     let light = css_for_theme_with_class_style(&themes.themes[LIGHT_THEME], CLASS_STYLE)
         .unwrap_or_default();
-    let dark = css_for_theme_with_class_style(&themes.themes[DARK_THEME], CLASS_STYLE)
-        .unwrap_or_default();
-    format!("{}\n{}", strip_background(&light), scope_dark(&strip_background(&dark)))
+    let dark =
+        css_for_theme_with_class_style(&themes.themes[DARK_THEME], CLASS_STYLE).unwrap_or_default();
+    format!(
+        "{}\n{}",
+        strip_background(&light),
+        scope_dark(&strip_background(&dark))
+    )
 }
 
 /// El fondo del bloque lo pone el tema de la interfaz, no el de syntect.

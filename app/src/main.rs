@@ -1,11 +1,28 @@
 //! Entrada de la app de escritorio.
 //!
-//! Por ahora solo levanta la ventana con la interfaz de `ui/`. Los comandos
-//! que leen archivos y renderizan llegan con el nucleo (`mdreader-core`).
+//! Levanta la ventana con la interfaz de `ui/`, registra el protocolo de
+//! imagenes locales y expone los comandos de `commands`.
+
+mod commands;
+mod protocol;
 
 fn main() {
     disable_dmabuf_renderer();
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .register_uri_scheme_protocol("mdimg", |_ctx, request| protocol::serve_image(request))
+        .invoke_handler(tauri::generate_handler![
+            commands::open_document,
+            commands::initial_paths,
+            commands::pick_files,
+            commands::list_folder,
+            commands::resolve_link,
+            commands::open_external,
+            commands::open_path,
+            commands::highlight_css,
+            commands::set_title,
+        ])
         .run(tauri::generate_context!())
         .expect("no se pudo iniciar mdreader");
 }
