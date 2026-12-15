@@ -1,0 +1,4 @@
+/target
+/app/gen
+/ui/vendor
+*.figcraft.bak
