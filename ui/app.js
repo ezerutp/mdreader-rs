@@ -440,7 +440,8 @@
       if (fragment) toast("No hay una sección «" + fragment + "» en este documento");
       return;
     }
-    target.scrollIntoView({ block: "start" });
+    var view = tab.view;
+    view.scrollTop += target.getBoundingClientRect().top - view.getBoundingClientRect().top - 20;
     target.classList.remove("is-target");
     void target.offsetWidth;
     target.classList.add("is-target");
@@ -739,6 +740,18 @@
     return current;
   }
 
+  /* Desplaza solo el panel. scrollIntoView en WebKit tambien mueve el
+   * documento aunque no sea ancestro de la fila, y lo manda al final. */
+  function revealInSidebar(row) {
+    var box = row.closest(".sidebar-scroll");
+    var top = row.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    var margin = 40;
+    if (top < margin) box.scrollTop += top - margin;
+    else if (top + row.offsetHeight > box.clientHeight - margin) {
+      box.scrollTop += top + row.offsetHeight - box.clientHeight + margin;
+    }
+  }
+
   function updateProgress() {
     var tab = active;
     if (!tab || !tab.view) {
@@ -761,9 +774,7 @@
     var rows = $("toc").querySelectorAll(".row");
     rows.forEach(function (row) {
       var on = !!heading && row.dataset.anchor === heading.anchor;
-      if (on && !row.classList.contains("is-current")) {
-        row.scrollIntoView({ block: "nearest" });
-      }
+      if (on && !row.classList.contains("is-current")) revealInSidebar(row);
       row.classList.toggle("is-current", on);
     });
   }
