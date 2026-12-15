@@ -1,23 +1,82 @@
 /* Interfaz de mdreader.
  *
- * Fase 1: solo el marco. Tema (sistema, claro u oscuro), panel lateral y
- * atajos basicos. La preferencia vive en localStorage hasta que el estado
- * pase al nucleo (state.rs), que es quien la va a guardar de verdad.
+ * Pestanas con historial, indice con la seccion actual, documentos de la
+ * carpeta, links, imagenes, formulas, diagramas, zoom y tema.
+ *
+ * Todo lo que toca el disco o el sistema se pide a Rust con invoke(). El HTML
+ * del documento llega ya saneado; igual se parsea en un <template> (inerte:
+ * no carga imagenes ni corre nada) antes de ponerlo en la pagina.
+ *
+ * Las preferencias viven en localStorage hasta que el estado pase al nucleo
+ * (state.rs, fase 4).
  */
 
 (function () {
   "use strict";
 
+  var invoke = window.__TAURI__.core.invoke;
+
   var THEME_KEY = "mdreader.theme";
+  var ZOOM_KEY = "mdreader.zoom";
+  var WIDTH_KEY = "mdreader.fullWidth";
   var THEME_ORDER = ["system", "dark", "light"];
   var THEME_LABEL = { system: "Sistema", dark: "Oscuro", light: "Claro" };
+  var ZOOM_MIN = 0.6;
+  var ZOOM_MAX = 2;
+  var REMOTE_PREFIX = "mdremote:";
 
   var root = document.documentElement;
   var app = document.querySelector(".app");
+  var canvas = $("canvas");
   var systemDark = window.matchMedia("(prefers-color-scheme: dark)");
+
+  /* Cada pestana: { id, entries: [{path, scroll}], index, doc, view, remoteAllowed } */
+  var tabs = [];
+  var active = null;
+  var nextTabId = 1;
+  var folderCache = {};
+  var openDirs = {};
 
   function $(id) {
     return document.getElementById(id);
+  }
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+
+  function icon(name, extra) {
+    var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "icon icon-sm" + (extra ? " " + extra : ""));
+    var use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    use.setAttribute("href", "#i-" + name);
+    svg.appendChild(use);
+    return svg;
+  }
+
+  function fmt(n) {
+    return n.toLocaleString("es-PE");
+  }
+
+  /* ===== Avisos ========================================================== */
+
+  var toastTimer = null;
+
+  function toast(message) {
+    var node = $("toast");
+    node.textContent = message;
+    node.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      node.hidden = true;
+    }, 3200);
+  }
+
+  function fail(err) {
+    toast(String(err));
   }
 
   /* ===== Tema ============================================================ */
@@ -27,20 +86,63 @@
     return THEME_ORDER.indexOf(saved) >= 0 ? saved : "system";
   }
 
+  function isDark() {
+    return root.getAttribute("data-theme") === "dark";
+  }
+
   function applyTheme() {
     var pref = themePreference();
     var dark = pref === "dark" || (pref === "system" && systemDark.matches);
+    var changed = isDark() !== dark;
     root.setAttribute("data-theme", dark ? "dark" : "light");
     $("st-theme").textContent =
       pref === "system" ? "Sistema · " + (dark ? "oscuro" : "claro") : THEME_LABEL[pref];
     /* El icono muestra a que tema se pasa con el siguiente clic. */
     $("btn-theme").querySelector("use").setAttribute("href", dark ? "#i-sun" : "#i-moon");
+    if (changed) redrawDiagrams();
   }
 
   function cycleTheme() {
     var next = THEME_ORDER[(THEME_ORDER.indexOf(themePreference()) + 1) % THEME_ORDER.length];
     localStorage.setItem(THEME_KEY, next);
     applyTheme();
+  }
+
+  /* ===== Zoom y ancho ==================================================== */
+
+  function zoom() {
+    var z = parseFloat(localStorage.getItem(ZOOM_KEY));
+    return z >= ZOOM_MIN && z <= ZOOM_MAX ? z : 1;
+  }
+
+  function setZoom(z) {
+    z = Math.round(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)) * 10) / 10;
+    localStorage.setItem(ZOOM_KEY, String(z));
+    applyZoom();
+  }
+
+  function applyZoom() {
+    /* Mantiene a la vista el mismo punto del documento al cambiar el tamano. */
+    var ratio = active ? scrollRatio(active) : 0;
+    root.style.setProperty("--doc-zoom", String(zoom()));
+    $("st-zoom").textContent = Math.round(zoom() * 100) + "%";
+    if (active) {
+      var s = active.view;
+      s.style.scrollBehavior = "auto";
+      s.scrollTop = ratio * (s.scrollHeight - s.clientHeight);
+      s.style.scrollBehavior = "";
+    }
+  }
+
+  function applyWidth() {
+    var full = localStorage.getItem(WIDTH_KEY) === "1";
+    app.classList.toggle("full-width", full);
+    $("btn-width").classList.toggle("is-on", full);
+  }
+
+  function toggleWidth() {
+    localStorage.setItem(WIDTH_KEY, app.classList.contains("full-width") ? "0" : "1");
+    applyWidth();
   }
 
   /* ===== Panel lateral =================================================== */
@@ -50,26 +152,727 @@
     $("btn-sidebar").classList.toggle("is-on", !hidden);
   }
 
+  /* ===== Scripts bajo demanda ============================================ */
+
+  var loaded = {};
+
+  function loadScript(src) {
+    if (!loaded[src]) {
+      loaded[src] = new Promise(function (resolve, reject) {
+        var script = document.createElement("script");
+        script.src = src;
+        script.onload = resolve;
+        script.onerror = function () {
+          reject(new Error("No se pudo cargar " + src + " (falta correr scripts/fetch-vendor.sh)"));
+        };
+        document.head.appendChild(script);
+      });
+    }
+    return loaded[src];
+  }
+
+  function loadStyle(href) {
+    if (loaded[href]) return;
+    loaded[href] = true;
+    var link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = href;
+    document.head.appendChild(link);
+  }
+
+  function renderMath(container) {
+    var nodes = container.querySelectorAll(".math");
+    if (!nodes.length) return;
+    loadStyle("vendor/katex.min.css");
+    loadScript("vendor/katex.min.js")
+      .then(function () {
+        nodes.forEach(function (node) {
+          window.katex.render(node.textContent, node, {
+            displayMode: node.classList.contains("block"),
+            throwOnError: false
+          });
+        });
+      })
+      .catch(fail);
+  }
+
+  var mermaidReady = null;
+
+  function renderDiagrams(container) {
+    var nodes = Array.prototype.slice.call(container.querySelectorAll("pre.mermaid"));
+    if (!nodes.length) return;
+    nodes.forEach(function (node) {
+      if (!node.dataset.source) node.dataset.source = node.textContent;
+    });
+    mermaidReady = mermaidReady || loadScript("vendor/mermaid.min.js");
+    mermaidReady
+      .then(function () {
+        window.mermaid.initialize({
+          startOnLoad: false,
+          securityLevel: "strict",
+          theme: isDark() ? "dark" : "default",
+          fontFamily: getComputedStyle(root).getPropertyValue("--font-ui")
+        });
+        return window.mermaid.run({ nodes: nodes, suppressErrors: true });
+      })
+      .catch(fail);
+  }
+
+  /* Mermaid hornea los colores en el SVG: con otro tema hay que redibujar. */
+  function redrawDiagrams() {
+    tabs.forEach(function (tab) {
+      if (!tab.view) return;
+      tab.view.querySelectorAll("pre.mermaid[data-source]").forEach(function (node) {
+        node.removeAttribute("data-processed");
+        node.textContent = node.dataset.source;
+      });
+      renderDiagrams(tab.view);
+    });
+  }
+
+  /* ===== Vista de un documento =========================================== */
+
+  function buildView(tab) {
+    var doc = tab.doc;
+    var scroller = el("div", "doc-scroll");
+    var wrap = el("div", "doc-wrap");
+    var paper = el("article", "paper");
+
+    var template = document.createElement("template");
+    template.innerHTML = doc.render.html;
+    var body = template.content;
+
+    prepareImages(body, tab);
+    prepareCode(body);
+    prepareTables(body);
+    prepareLinks(body);
+
+    if (doc.render.remote_images > 0 && !tab.remoteAllowed) {
+      paper.appendChild(remoteNotice(tab, doc.render.remote_images));
+    }
+    paper.appendChild(body);
+    wrap.appendChild(paper);
+    scroller.appendChild(wrap);
+
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    paper.addEventListener("click", onDocClick);
+    return scroller;
+  }
+
+  function prepareImages(body, tab) {
+    body.querySelectorAll("img").forEach(function (img) {
+      var src = img.getAttribute("src") || "";
+      if (src.indexOf(REMOTE_PREFIX) !== 0) return;
+      var url = src.slice(REMOTE_PREFIX.length);
+      img.dataset.remote = url;
+      if (tab.remoteAllowed) {
+        img.src = url;
+        return;
+      }
+      img.removeAttribute("src");
+      img.hidden = true;
+      var holder = el("span", "remote-blocked");
+      holder.title = url;
+      holder.appendChild(icon("image"));
+      holder.appendChild(el("span", null, img.getAttribute("alt") || hostOf(url)));
+      img.parentNode.insertBefore(holder, img);
+    });
+    body.querySelectorAll("source[srcset]").forEach(function (source) {
+      var srcset = source.getAttribute("srcset");
+      if (srcset.indexOf(REMOTE_PREFIX) < 0) return;
+      source.dataset.remote = srcset.split(REMOTE_PREFIX).join("");
+      if (tab.remoteAllowed) source.srcset = source.dataset.remote;
+      else source.removeAttribute("srcset");
+    });
+  }
+
+  function hostOf(url) {
+    var match = /^[a-z]+:\/\/([^/]+)/i.exec(url);
+    return match ? match[1] : url;
+  }
+
+  function remoteNotice(tab, count) {
+    var notice = el("div", "remote-notice");
+    notice.appendChild(icon("image"));
+    notice.appendChild(
+      el(
+        "span",
+        null,
+        count === 1
+          ? "Se bloqueó 1 imagen remota para que el documento no haga peticiones a internet."
+          : "Se bloquearon " + count + " imágenes remotas para que el documento no haga peticiones a internet."
+      )
+    );
+    var button = el("button", null, "Mostrar en este documento");
+    button.addEventListener("click", function () {
+      allowRemote(tab);
+    });
+    notice.appendChild(button);
+    return notice;
+  }
+
+  function allowRemote(tab) {
+    tab.remoteAllowed = true;
+    var view = tab.view;
+    var notice = view.querySelector(".remote-notice");
+    if (notice) notice.remove();
+    view.querySelectorAll(".remote-blocked").forEach(function (holder) {
+      holder.remove();
+    });
+    view.querySelectorAll("img[data-remote]").forEach(function (img) {
+      img.hidden = false;
+      img.src = img.dataset.remote;
+    });
+    view.querySelectorAll("source[data-remote]").forEach(function (source) {
+      source.srcset = source.dataset.remote;
+    });
+  }
+
+  function prepareCode(body) {
+    body.querySelectorAll(".code-block").forEach(function (block) {
+      var tools = el("div", "code-tools");
+      var lang = block.getAttribute("data-lang");
+      if (lang) tools.appendChild(el("span", "code-lang", lang));
+      var copy = el("button", "code-copy", "Copiar");
+      copy.type = "button";
+      tools.appendChild(copy);
+      block.insertBefore(tools, block.firstChild);
+    });
+  }
+
+  /* Las tablas anchas scrollean solas en vez de ensanchar la hoja. */
+  function prepareTables(body) {
+    body.querySelectorAll("table").forEach(function (table) {
+      var wrap = el("div", "table-scroll");
+      table.parentNode.insertBefore(wrap, table);
+      wrap.appendChild(table);
+    });
+  }
+
+  function prepareLinks(body) {
+    body.querySelectorAll("a[href]").forEach(function (a) {
+      var href = a.getAttribute("href");
+      if (!/^[a-z][a-z0-9+.-]+:/i.test(href) && href.charAt(0) !== "#" && href.indexOf("//") !== 0) {
+        a.classList.add("is-internal");
+      }
+      a.title = a.title || href;
+    });
+  }
+
+  /* ===== Clics dentro del documento ====================================== */
+
+  function onDocClick(event) {
+    var copy = event.target.closest(".code-copy");
+    if (copy) {
+      copyCode(copy);
+      return;
+    }
+    var link = event.target.closest("a[href]");
+    if (!link) return;
+    event.preventDefault();
+    followLink(link.getAttribute("href"), event.ctrlKey || event.button === 1);
+  }
+
+  function copyCode(button) {
+    var code = button.closest(".code-block").querySelector("pre").innerText.replace(/\n$/, "");
+    var done = function () {
+      button.textContent = "Copiado";
+      button.classList.add("is-done");
+      setTimeout(function () {
+        button.textContent = "Copiar";
+        button.classList.remove("is-done");
+      }, 1400);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(code).then(done, function () {
+        legacyCopy(code) ? done() : toast("No se pudo copiar");
+      });
+    } else if (legacyCopy(code)) {
+      done();
+    }
+  }
+
+  function legacyCopy(text) {
+    var area = el("textarea");
+    area.value = text;
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    var ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch (e) {
+      ok = false;
+    }
+    area.remove();
+    return ok;
+  }
+
+  function followLink(href, inNewTab) {
+    if (!active) return;
+    invoke("resolve_link", { from: active.doc.path, href: href })
+      .then(function (target) {
+        switch (target.kind) {
+          case "anchor":
+            scrollToAnchor(active, target.fragment);
+            break;
+          case "external":
+            return invoke("open_external", { url: target.url });
+          case "markdown":
+            if (inNewTab) return openInNewTab(target.path, target.fragment);
+            return navigate(active, target.path, target.fragment);
+          case "file":
+            return invoke("open_path", { path: target.path });
+          case "missing":
+            toast("No existe: " + target.path);
+            break;
+          default:
+            toast("Ese tipo de link no se abre desde un documento");
+        }
+      })
+      .catch(fail);
+  }
+
+  function scrollToAnchor(tab, fragment) {
+    var target = fragment && tab.view.querySelector('[id="' + CSS.escape(fragment) + '"]');
+    if (!target) {
+      if (fragment) toast("No hay una sección «" + fragment + "» en este documento");
+      return;
+    }
+    target.scrollIntoView({ block: "start" });
+    target.classList.remove("is-target");
+    void target.offsetWidth;
+    target.classList.add("is-target");
+  }
+
+  /* ===== Pestanas e historial ============================================ */
+
+  function load(path) {
+    return invoke("open_document", { path: path });
+  }
+
+  function findTab(path) {
+    for (var i = 0; i < tabs.length; i++) {
+      if (tabs[i].doc && tabs[i].doc.path === path) return tabs[i];
+    }
+    return null;
+  }
+
+  function openPath(path) {
+    var existing = findTab(path);
+    if (existing) {
+      activate(existing);
+      return Promise.resolve();
+    }
+    return openInNewTab(path);
+  }
+
+  function openInNewTab(path, fragment) {
+    return load(path).then(function (doc) {
+      var tab = { id: nextTabId++, entries: [{ path: doc.path, scroll: 0 }], index: 0, doc: null, view: null };
+      tabs.push(tab);
+      show(tab, doc, fragment, 0);
+      activate(tab);
+    }, fail);
+  }
+
+  /* Abre otro documento en la misma pestana, sumandolo al historial. */
+  function navigate(tab, path, fragment) {
+    return load(path).then(function (doc) {
+      tab.entries[tab.index].scroll = tab.view ? tab.view.scrollTop : 0;
+      tab.entries = tab.entries.slice(0, tab.index + 1);
+      tab.entries.push({ path: doc.path, scroll: 0 });
+      tab.index++;
+      show(tab, doc, fragment, 0);
+      activate(tab);
+    }, fail);
+  }
+
+  function go(delta) {
+    var tab = active;
+    if (!tab) return;
+    var index = tab.index + delta;
+    if (index < 0 || index >= tab.entries.length) return;
+    tab.entries[tab.index].scroll = tab.view.scrollTop;
+    var entry = tab.entries[index];
+    load(entry.path).then(function (doc) {
+      tab.index = index;
+      show(tab, doc, null, entry.scroll);
+      activate(tab);
+    }, fail);
+  }
+
+  /* Pone un documento en la pestana, reemplazando lo que mostraba. */
+  function show(tab, doc, fragment, scroll) {
+    var changedDoc = !tab.doc || tab.doc.path !== doc.path;
+    if (changedDoc) tab.remoteAllowed = false;
+    tab.doc = doc;
+    var view = buildView(tab);
+    if (tab.view) tab.view.replaceWith(view);
+    else canvas.insertBefore(view, $("toast"));
+    tab.view = view;
+    view.hidden = tab !== active;
+
+    renderMath(view);
+    renderDiagrams(view);
+
+    requestAnimationFrame(function () {
+      view.style.scrollBehavior = "auto";
+      if (fragment) scrollToAnchor(tab, fragment);
+      else view.scrollTop = scroll || 0;
+      view.style.scrollBehavior = "";
+      if (tab === active) updateProgress();
+    });
+  }
+
+  function activate(tab) {
+    active = tab;
+    tabs.forEach(function (t) {
+      if (t.view) t.view.hidden = t !== tab;
+    });
+    renderTabs();
+    renderSidebar();
+    updateStatus();
+    updateProgress();
+  }
+
+  function closeTab(tab) {
+    var index = tabs.indexOf(tab);
+    if (index < 0) return;
+    if (tab.view) tab.view.remove();
+    tabs.splice(index, 1);
+    if (active === tab) {
+      active = tabs[Math.min(index, tabs.length - 1)] || null;
+    }
+    if (active) activate(active);
+    else {
+      renderTabs();
+      renderSidebar();
+      updateStatus();
+      updateProgress();
+    }
+  }
+
+  function cycleTab(delta) {
+    if (tabs.length < 2) return;
+    var index = (tabs.indexOf(active) + delta + tabs.length) % tabs.length;
+    activate(tabs[index]);
+  }
+
+  function renderTabs() {
+    var list = $("tab-list");
+    list.textContent = "";
+    if (!tabs.length) {
+      list.appendChild(el("div", "tab tab-home is-active", "Inicio"));
+    }
+    tabs.forEach(function (tab) {
+      var node = el("div", "tab" + (tab === active ? " is-active" : ""));
+      node.title = tab.doc.path;
+      node.appendChild(icon("file"));
+      node.appendChild(el("span", "tab-name", tab.doc.name));
+      var close = el("button", "tab-close");
+      close.title = "Cerrar (Ctrl+W)";
+      close.appendChild(icon("x"));
+      close.addEventListener("click", function (event) {
+        event.stopPropagation();
+        closeTab(tab);
+      });
+      node.appendChild(close);
+      node.addEventListener("mousedown", function (event) {
+        if (event.button === 1) {
+          event.preventDefault();
+          closeTab(tab);
+        } else if (event.button === 0) {
+          activate(tab);
+        }
+      });
+      list.appendChild(node);
+    });
+
+    var tab = active;
+    $("btn-back").disabled = !tab || tab.index === 0;
+    $("btn-forward").disabled = !tab || tab.index >= tab.entries.length - 1;
+    app.classList.toggle("has-doc", !!tab);
+    $("empty-state").hidden = !!tab;
+    var title = tab ? (tab.doc.render.title || tab.doc.name) + " — mdreader" : "mdreader";
+    invoke("set_title", { title: title }).catch(function () {});
+  }
+
+  /* ===== Panel: indice y carpeta ========================================= */
+
+  function renderSidebar() {
+    renderToc();
+    renderFolder();
+  }
+
+  function renderToc() {
+    var toc = $("toc");
+    toc.textContent = "";
+    var headings = active ? active.doc.render.headings : [];
+    $("toc-count").textContent = headings.length ? String(headings.length) : "";
+    if (!active) {
+      toc.appendChild(el("p", "sidebar-empty", "Abre un documento para ver su índice."));
+      return;
+    }
+    if (!headings.length) {
+      toc.appendChild(el("p", "sidebar-empty", "Este documento no tiene encabezados."));
+      return;
+    }
+    /* La sangria es relativa al nivel mas alto del documento: uno que empieza
+     * en ## no queda corrido a la derecha. */
+    var top = Math.min.apply(null, headings.map(function (h) { return h.level; }));
+    headings.forEach(function (h) {
+      var row = el("button", "row level-" + (h.level - top + 1));
+      row.style.paddingLeft = 8 + (h.level - top) * 12 + "px";
+      row.dataset.anchor = h.anchor;
+      row.title = h.text;
+      row.appendChild(el("span", "row-text", h.text));
+      row.addEventListener("click", function () {
+        scrollToAnchor(active, h.anchor);
+      });
+      toc.appendChild(row);
+    });
+  }
+
+  function renderFolder() {
+    var section = $("folder-section");
+    if (!active) {
+      section.hidden = true;
+      return;
+    }
+    var dir = active.doc.dir;
+    var parts = dir.split("/");
+    $("folder-name").textContent = (parts[parts.length - 1] || "/") + "/";
+    var cached = folderCache[dir];
+    if (cached) {
+      drawFolder(cached);
+      return;
+    }
+    invoke("list_folder", { dir: dir }).then(function (entries) {
+      folderCache[dir] = entries;
+      if (active && active.doc.dir === dir) drawFolder(entries);
+    }, fail);
+  }
+
+  function drawFolder(entries) {
+    var section = $("folder-section");
+    var nav = $("folder");
+    nav.textContent = "";
+    /* Con un solo archivo (el que se esta leyendo) la seccion no aporta. */
+    section.hidden = entries.length < 2 && !(entries[0] && entries[0].is_dir);
+    var current = active.doc.path;
+    entries.forEach(function (entry) {
+      nav.appendChild(folderItem(entry, 0, current));
+    });
+  }
+
+  function folderItem(entry, depth, current) {
+    var item = el("div", "folder-item");
+    var row = el("button", "row");
+    row.style.paddingLeft = 8 + depth * 14 + "px";
+    row.title = entry.path;
+    if (entry.is_dir) {
+      var open = openDirs[entry.path];
+      if (open == null) open = current.indexOf(entry.path + "/") === 0;
+      item.classList.toggle("is-open", open);
+      row.appendChild(icon("chevron", "chevron"));
+      row.appendChild(icon("folder"));
+      row.appendChild(el("span", "row-text", entry.name));
+      row.addEventListener("click", function () {
+        openDirs[entry.path] = item.classList.toggle("is-open");
+      });
+      item.appendChild(row);
+      var children = el("div", "children");
+      entry.children.forEach(function (child) {
+        children.appendChild(folderItem(child, depth + 1, current));
+      });
+      item.appendChild(children);
+    } else {
+      if (entry.path === current) row.classList.add("is-current");
+      row.appendChild(icon("file"));
+      row.appendChild(el("span", "row-text", entry.name));
+      row.addEventListener("click", function (event) {
+        if (event.ctrlKey) openPath(entry.path);
+        else if (entry.path !== current) navigate(active, entry.path);
+      });
+      item.appendChild(row);
+    }
+    return item;
+  }
+
+  /* ===== Progreso, seccion actual y barra de estado ====================== */
+
+  function scrollRatio(tab) {
+    var s = tab.view;
+    var max = s.scrollHeight - s.clientHeight;
+    return max > 0 ? Math.min(1, Math.max(0, s.scrollTop / max)) : 1;
+  }
+
+  var scrollQueued = false;
+
+  function onScroll() {
+    if (scrollQueued) return;
+    scrollQueued = true;
+    requestAnimationFrame(function () {
+      scrollQueued = false;
+      updateProgress();
+    });
+  }
+
+  function currentHeading(tab) {
+    var headings = tab.doc.render.headings;
+    var limit = tab.view.getBoundingClientRect().top + 90;
+    var current = null;
+    for (var i = 0; i < headings.length; i++) {
+      var node = tab.view.querySelector('[id="' + CSS.escape(headings[i].anchor) + '"]');
+      if (!node) continue;
+      if (node.getBoundingClientRect().top <= limit) current = headings[i];
+      else break;
+    }
+    /* Al final del documento la ultima seccion puede no llegar arriba. */
+    if (scrollRatio(tab) >= 0.999 && headings.length) {
+      var last = headings[headings.length - 1];
+      var lastNode = tab.view.querySelector('[id="' + CSS.escape(last.anchor) + '"]');
+      if (lastNode && lastNode.getBoundingClientRect().top < tab.view.getBoundingClientRect().bottom) current = last;
+    }
+    return current;
+  }
+
+  function updateProgress() {
+    var tab = active;
+    if (!tab || !tab.view) {
+      $("progress-line").style.width = "0";
+      $("read-card").hidden = true;
+      return;
+    }
+    var ratio = scrollRatio(tab);
+    var pct = Math.round(ratio * 100);
+    $("progress-line").style.width = pct + "%";
+    $("read-card").hidden = false;
+    $("read-fill").style.width = pct + "%";
+    var left = Math.ceil(tab.doc.render.reading_minutes * (1 - ratio));
+    $("read-text").textContent = pct + "% · " + (left > 0 ? "quedan " + left + " min" : "terminado");
+    $("st-progress").textContent = pct + "%";
+
+    var heading = currentHeading(tab);
+    $("st-section").textContent = heading ? "§ " + heading.text : "";
+    $("st-section").hidden = !heading;
+    var rows = $("toc").querySelectorAll(".row");
+    rows.forEach(function (row) {
+      var on = !!heading && row.dataset.anchor === heading.anchor;
+      if (on && !row.classList.contains("is-current")) {
+        row.scrollIntoView({ block: "nearest" });
+      }
+      row.classList.toggle("is-current", on);
+    });
+  }
+
+  function updateStatus() {
+    var tab = active;
+    if (!tab) {
+      $("st-doc").textContent = "Sin documento abierto";
+      $("st-doc").title = "";
+      return;
+    }
+    var r = tab.doc.render;
+    $("st-doc").textContent = tab.doc.path.replace(/^\/home\/[^/]+/, "~");
+    $("st-doc").title = tab.doc.path;
+    $("st-words").textContent = fmt(r.words) + (r.words === 1 ? " palabra" : " palabras");
+    $("st-minutes").textContent = Math.max(1, r.reading_minutes) + " min de lectura";
+    $("st-format").textContent = "Markdown · " + (tab.doc.utf8 ? "UTF-8" : "UTF-8 con errores");
+  }
+
+  /* ===== Abrir ============================================================ */
+
+  function pickAndOpen() {
+    var start = active ? active.doc.dir : null;
+    invoke("pick_files", { startDir: start })
+      .then(function (paths) {
+        return paths.reduce(function (chain, path) {
+          return chain.then(function () {
+            return openPath(path);
+          });
+        }, Promise.resolve());
+      })
+      .catch(fail);
+  }
+
   /* ===== Atajos ========================================================== */
 
   function onKey(event) {
-    if (!event.ctrlKey || event.altKey) return;
-    var key = event.key.toLowerCase();
-    if (event.shiftKey && key === "t") {
-      cycleTheme();
-    } else if (!event.shiftKey && key === "b") {
-      toggleSidebar();
-    } else {
+    var key = event.key;
+    var lower = key.toLowerCase();
+
+    if (event.altKey && !event.ctrlKey) {
+      if (key === "ArrowLeft") go(-1);
+      else if (key === "ArrowRight") go(1);
+      else return;
+      event.preventDefault();
       return;
     }
+    if (!event.ctrlKey || event.altKey) return;
+
+    if (key === "Tab") cycleTab(event.shiftKey ? -1 : 1);
+    else if (key === "PageDown") cycleTab(1);
+    else if (key === "PageUp") cycleTab(-1);
+    else if (event.shiftKey && lower === "t") cycleTheme();
+    else if (event.shiftKey && lower === "w") toggleWidth();
+    else if (event.shiftKey) return;
+    else if (lower === "b") toggleSidebar();
+    else if (lower === "o") pickAndOpen();
+    else if (lower === "w") {
+      if (active) closeTab(active);
+    } else if (key === "+" || key === "=") setZoom(zoom() + 0.1);
+    else if (key === "-") setZoom(zoom() - 0.1);
+    else if (key === "0") setZoom(1);
+    else return;
     event.preventDefault();
+  }
+
+  /* Ctrl + rueda hace zoom del documento, como en un navegador. */
+  function onWheel(event) {
+    if (!event.ctrlKey) return;
+    event.preventDefault();
+    setZoom(zoom() + (event.deltaY < 0 ? 0.1 : -0.1));
   }
 
   /* ===== Arranque ======================================================== */
 
   $("btn-theme").addEventListener("click", cycleTheme);
   $("btn-sidebar").addEventListener("click", toggleSidebar);
+  $("btn-width").addEventListener("click", toggleWidth);
+  $("btn-open").addEventListener("click", pickAndOpen);
+  $("btn-back").addEventListener("click", function () { go(-1); });
+  $("btn-forward").addEventListener("click", function () { go(1); });
   systemDark.addEventListener("change", applyTheme);
   document.addEventListener("keydown", onKey);
+  canvas.addEventListener("wheel", onWheel, { passive: false });
+  /* El boton lateral del mouse navega como en un navegador. */
+  document.addEventListener("mouseup", function (event) {
+    if (event.button === 3) go(-1);
+    else if (event.button === 4) go(1);
+  });
+
   applyTheme();
+  applyZoom();
+  applyWidth();
+  renderTabs();
+
+  invoke("highlight_css").then(function (css) {
+    $("hl-css").textContent = css;
+  });
+
+  invoke("initial_paths")
+    .then(function (paths) {
+      return paths.reduce(function (chain, path) {
+        return chain.then(function () {
+          return openPath(path);
+        });
+      }, Promise.resolve());
+    })
+    .then(function () {
+      if (tabs.length) activate(tabs[0]);
+    })
+    .catch(fail);
 })();
