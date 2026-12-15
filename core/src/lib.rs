@@ -5,6 +5,7 @@
 
 pub mod highlight;
 pub mod images;
+pub mod links;
 pub mod render;
 pub mod sanitize;
 pub mod toc;
