@@ -24,6 +24,8 @@
   color: var(--ink-body);
   font: calc(16px * var(--doc-zoom)) / var(--line) var(--font-ui);
   overflow-wrap: break-word;
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 .app.full-width .doc-wrap { padding: 0; }
@@ -180,6 +182,7 @@
   align-items: center;
   gap: 10px;
   font: 500 11px/1 var(--font-ui);
+  -webkit-user-select: none;
   user-select: none;
 }
 .code-lang { color: var(--ink-faint); letter-spacing: 0.06em; text-transform: uppercase; }
@@ -256,6 +259,7 @@
   background: var(--bg-raised);
   color: var(--ink-soft);
   font: 13px/1.4 var(--font-ui);
+  -webkit-user-select: none;
   user-select: none;
 }
 .remote-notice .icon { color: var(--ink-faint); }
