@@ -1967,12 +1967,16 @@
       close.title = "Cerrar (Ctrl+W)";
       close.setAttribute("aria-label", "Cerrar " + tab.doc.name);
       close.appendChild(icon("x"));
+      close.addEventListener("mousedown", function (event) {
+        event.stopPropagation();
+      });
       close.addEventListener("click", function (event) {
         event.stopPropagation();
         closeTab(tab);
       });
       node.appendChild(close);
       node.addEventListener("mousedown", function (event) {
+        if (event.target.closest && event.target.closest(".tab-close")) return;
         if (event.button === 1) {
           event.preventDefault();
           closeTab(tab);
@@ -2094,9 +2098,8 @@
       if (entry.path === current) row.classList.add("is-current");
       row.appendChild(icon("file"));
       row.appendChild(el("span", "row-text", entry.name));
-      row.addEventListener("click", function (event) {
-        if (event.ctrlKey) openPath(entry.path);
-        else if (entry.path !== current) navigate(active, entry.path);
+      row.addEventListener("click", function () {
+        if (entry.path !== current) openPath(entry.path);
       });
       item.appendChild(row);
     }
