@@ -29,6 +29,20 @@ Atajos: `Ctrl+O` abrir · `Ctrl+Shift+O` abrir carpeta · `Ctrl+K` paleta · `Ct
 `Ctrl+W` cerrar pestaña · `Ctrl+Tab` cambiar de pestaña · `Alt+←/→` atrás y adelante ·
 `Ctrl+B` panel · `Ctrl+Shift+W` ancho completo · `Ctrl+±` / `Ctrl+0` zoom · `Ctrl+Shift+T` tema.
 
+## Instalación
+
+```bash
+./scripts/install.sh
+```
+
+Compila en release y deja el binario en `~/.local/bin/mdreader`, el lanzador en
+`~/.local/share/applications/mdreader.desktop` y los iconos en el tema hicolor. Registra mdreader como
+manejador por defecto de `text/markdown` y `text/x-markdown` para que el doble clic en un `.md` lo abra.
+
+Opciones: `--no-default-handler` instala el lanzador sin tomar el doble clic; `--use-dnf` y `--use-apt`
+instalan las dependencias de WebKitGTK (piden sudo); `--uninstall` quita binario, lanzador, iconos y las
+asociaciones, sin tocar el estado de lectura en `~/.local/state/mdreader-rs`.
+
 ## Desarrollo
 
 Dependencias de sistema (WebKitGTK):
@@ -108,6 +122,13 @@ Los atajos, los botones y la paleta llaman al mismo registro de comandos con nom
 agregar uno queda disponible en los tres lugares. La paleta busca sin distinguir tildes ni mayúsculas
 sobre los encabezados del documento, los archivos recientes y de la carpeta, y los comandos; los prefijos
 `#`, `@` y `>` limitan la búsqueda a uno de esos grupos.
+
+### Instalación por usuario y asociación MIME
+
+El instalador no necesita root: deja el binario en `~/.local/bin`, el lanzador en `~/.local/share/applications`
+y los iconos en `hicolor`; la asociación se hace con `xdg-mime default` sobre `text/markdown` y
+`text/x-markdown`. La desinstalación borra también esas entradas de `mimeapps.list` y conserva el estado
+de lectura.
 
 ### Editor con `textarea` y resaltado propio
 
