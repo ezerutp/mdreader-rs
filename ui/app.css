@@ -239,6 +239,7 @@ kbd {
   padding: 14px 10px 12px;
 }
 .app.no-sidebar .sidebar { display: none; }
+.app:not(.has-doc) .sidebar { display: none; }
 
 .section-title {
   display: flex;
@@ -381,38 +382,277 @@ kbd {
   box-shadow: 0 8px 24px var(--scrim);
 }
 
-.empty-state {
+/* ===== Pantalla de inicio =============================================== */
+
+.home {
   position: absolute;
   inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  color: var(--ink-faint);
+  overflow-y: auto;
 }
-.empty-state .logo {
+.home-inner {
+  width: min(720px, calc(100% - 48px));
+  margin: 0 auto;
+  padding: 64px 0 40px;
+}
+
+.home-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 26px;
+}
+.home-brand .logo {
   display: grid;
   place-items: center;
   width: 52px;
   height: 52px;
-  margin: 0 auto 14px;
   border-radius: 14px;
   background: var(--accent);
   color: var(--accent-ink);
   font-size: 20px;
   font-weight: 700;
   letter-spacing: -0.5px;
+  flex: none;
 }
-.empty-state h1 {
+.home-brand h1 {
   margin: 0;
   font-size: 26px;
   font-weight: 700;
   letter-spacing: -0.5px;
+  line-height: 1.15;
   color: var(--ink);
 }
-.empty-state p { margin: 2px 0 18px; }
-.empty-state .hint { font-size: 12px; }
+.home-brand p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--ink-faint);
+}
+
+.home-actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+.quick-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
+  height: 82px;
+  padding: 14px 16px 13px;
+  text-align: left;
+  background: var(--bg-paper);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.quick-card:hover {
+  background: var(--bg-raised);
+  border-color: var(--border-strong);
+}
+.quick-card .icon {
+  width: 18px;
+  height: 18px;
+  color: var(--accent);
+}
+.quick-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.quick-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.quick-key {
+  font-size: 11px;
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+
+.home-recents { margin-top: 30px; }
+.home-recents-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 30px;
+  margin-bottom: 6px;
+  padding: 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+.home-recents-head button {
+  padding: 4px 6px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink-faint);
+}
+.home-recents-head button:hover { background: var(--bg-hover); color: var(--ink); }
+
+.recents {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-paper);
+  overflow: hidden;
+}
+.recent-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  transition: background-color 120ms ease;
+}
+.recent-row:last-child { border-bottom: 0; }
+.recent-row:hover { background: var(--bg-raised); }
+.recent-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.recent-row.is-missing { opacity: 0.72; }
+.recent-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--bg-raised);
+  color: var(--ink-faint);
+  flex: none;
+}
+.recent-row:hover .recent-icon { color: var(--accent); }
+.recent-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.recent-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.recent-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recent-missing {
+  flex: none;
+  padding: 1px 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  font-size: 10.5px;
+  color: var(--ink-faint);
+}
+.recent-dir {
+  font-size: 11.5px;
+  color: var(--ink-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recent-meter {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  width: 164px;
+  flex: none;
+}
+.recent-bar {
+  width: 92px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--bg-hover);
+  overflow: hidden;
+  flex: none;
+}
+.recent-fill {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.recent-fill.is-done { background: var(--success); }
+.recent-pct {
+  width: 38px;
+  text-align: right;
+  font-size: 11.5px;
+  color: var(--ink-soft);
+}
+.recent-time {
+  width: 66px;
+  flex: none;
+  text-align: right;
+  font-size: 11.5px;
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+.recent-remove {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  color: var(--ink-faint);
+  opacity: 0;
+  flex: none;
+}
+.recent-row:hover .recent-remove,
+.recent-row:focus-within .recent-remove { opacity: 1; }
+.recent-remove:hover { background: var(--bg-hover); color: var(--ink); }
+.recent-remove .icon { width: 12px; height: 12px; }
+.recents-empty {
+  margin: 0;
+  padding: 26px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-paper);
+  text-align: center;
+  color: var(--ink-faint);
+}
+.home-drop {
+  margin: 22px 0 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+
+.drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  background: var(--scrim);
+  pointer-events: none;
+}
+.drop-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 26px;
+  border: 2px dashed var(--accent);
+  border-radius: 14px;
+  background: var(--bg-raised);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+  box-shadow: 0 8px 24px var(--scrim);
+}
+.drop-box .icon { width: 20px; height: 20px; color: var(--accent); }
 
 /* ===== Barra de estado =================================================== */
 
