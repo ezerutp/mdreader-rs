@@ -12,7 +12,7 @@ Es un lector primero. La edición existe, pero como un modo aparte que se activa
 
 | | |
 |---|---|
-| **Inicio** | Al abrir sin archivo muestra los recientes, con cuánto leíste de cada uno |
+| **Inicio** | Al abrir sin archivo muestra los recientes, con cuánto leíste de cada uno; arrastrar un `.md` lo abre |
 | **Índice** | Árbol de encabezados que resalta la sección que estás leyendo |
 | **Paleta** | `Ctrl+K` para ir a un encabezado, abrir un archivo o ejecutar cualquier comando |
 | **Búsqueda** | `Ctrl+F` con contador, resaltado y opción de distinguir mayúsculas |
@@ -23,7 +23,7 @@ Es un lector primero. La edición existe, pero como un modo aparte que se activa
 | **Editar** | Modo opcional con vista previa en vivo (`Ctrl+E`) |
 | **Sin red** | Nada se carga de internet; las imágenes remotas se bloquean salvo que las permitas |
 
-Atajos: `Ctrl+O` abrir · `Ctrl+W` cerrar pestaña · `Ctrl+Tab` cambiar de pestaña · `Alt+←/→` atrás y adelante ·
+Atajos: `Ctrl+O` abrir · `Ctrl+Shift+O` abrir carpeta · `Ctrl+W` cerrar pestaña · `Ctrl+Tab` cambiar de pestaña · `Alt+←/→` atrás y adelante ·
 `Ctrl+B` panel · `Ctrl+Shift+W` ancho completo · `Ctrl+±` / `Ctrl+0` zoom · `Ctrl+Shift+T` tema.
 
 ## Desarrollo
@@ -93,6 +93,11 @@ impedir que el lector abra.
 Casi todos los editores guardan escribiendo un temporal y renombrándolo encima. Eso cambia el inodo, y un
 vigilante puesto sobre el archivo deja de recibir eventos después del primer guardado. Por eso se vigila la
 carpeta de cada documento abierto, y la ráfaga de eventos de un guardado se junta en un solo aviso.
+
+### Abrir carpeta abre su primer documento
+
+El lector no tiene un estado de carpeta abierta: elegir una carpeta abre su primer `.md` (con `README`
+primero) y el panel lateral muestra el resto de documentos de esa carpeta.
 
 ### Sin `scrollIntoView`
 
