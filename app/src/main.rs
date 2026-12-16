@@ -4,6 +4,7 @@
 //! imagenes locales y expone los comandos de `commands`.
 
 mod commands;
+mod pdf;
 mod protocol;
 mod store;
 mod watch;
@@ -50,6 +51,8 @@ fn main() {
             commands::forget_recent,
             commands::clear_recents,
             commands::watch_documents,
+            commands::pick_pdf_path,
+            commands::export_pdf,
         ])
         .build(tauri::generate_context!())
         .expect("no se pudo iniciar mdreader");
