@@ -150,6 +150,36 @@ pub async fn pick_folder(app: AppHandle, start_dir: Option<PathBuf>) -> Option<P
     dialog.blocking_pick_folder().and_then(|f| f.into_path().ok())
 }
 
+/// Dialogo para elegir donde guardar el PDF, por defecto junto al documento.
+#[tauri::command]
+pub async fn pick_pdf_path(app: AppHandle, default_path: PathBuf) -> Option<PathBuf> {
+    let name = default_path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "documento.pdf".into());
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_title("Exportar a PDF")
+        .add_filter("PDF", &["pdf"])
+        .set_file_name(name);
+    if let Some(dir) = default_path.parent().filter(|d| d.is_dir()) {
+        dialog = dialog.set_directory(dir);
+    }
+    let mut path = dialog.blocking_save_file().and_then(|f| f.into_path().ok())?;
+    let has_pdf_ext = path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
+    if !has_pdf_ext {
+        path.set_extension("pdf");
+    }
+    Some(path)
+}
+
+/// Exporta la pestana activa a PDF con WebKitGTK.
+#[tauri::command]
+pub async fn export_pdf(window: WebviewWindow, path: PathBuf) -> Result<crate::pdf::PdfExport, String> {
+    crate::pdf::export(window, path).await
+}
+
 /// Documentos de una carpeta, para el panel lateral.
 #[tauri::command]
 pub async fn list_folder(dir: PathBuf) -> Vec<Entry> {

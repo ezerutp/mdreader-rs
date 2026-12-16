@@ -570,6 +570,63 @@ kbd {
   box-shadow: 0 8px 24px var(--scrim);
 }
 
+/* ===== Aviso de PDF exportado =========================================== */
+
+.pdf-toast {
+  position: absolute;
+  z-index: 5;
+  right: 18px;
+  bottom: 18px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(340px, calc(100% - 36px));
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--bg-raised);
+  box-shadow: 0 8px 24px var(--scrim);
+}
+.pdf-check {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--success);
+  border-radius: 50%;
+  color: var(--success);
+  flex: none;
+}
+.pdf-check .icon { width: 13px; height: 13px; }
+.pdf-info {
+  flex: 1;
+  min-width: 0;
+}
+.pdf-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.pdf-sub {
+  margin-top: 1px;
+  font-size: 11px;
+  color: var(--ink-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pdf-open {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 600;
+  flex: none;
+}
+.pdf-open:hover { opacity: 0.9; }
+
 /* ===== Pantalla de inicio =============================================== */
 
 .home {
