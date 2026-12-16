@@ -5,12 +5,32 @@
 
 mod commands;
 mod protocol;
+mod store;
+mod watch;
+
+use tauri::{Emitter, Manager};
 
 fn main() {
     disable_dmabuf_renderer();
-    tauri::Builder::default()
+    let store = store::Store::open();
+    let app = tauri::Builder::default()
+        // Va primero: si ya hay una ventana abierta, los archivos se mandan
+        // ahi como pestanas y esta segunda instancia termina sin abrir nada.
+        .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            let paths = commands::paths_from_args(argv.into_iter().skip(1), std::path::Path::new(&cwd));
+            let _ = app.emit("open-paths", paths);
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .manage(store)
+        .setup(|app| {
+            app.manage(watch::Watcher::new(app.handle().clone()));
+            Ok(())
+        })
         .register_uri_scheme_protocol("mdimg", |_ctx, request| protocol::serve_image(request))
         .invoke_handler(tauri::generate_handler![
             commands::open_document,
@@ -22,9 +42,23 @@ fn main() {
             commands::open_path,
             commands::highlight_css,
             commands::set_title,
+            commands::get_state,
+            commands::set_prefs,
+            commands::save_progress,
+            commands::save_session,
+            commands::forget_recent,
+            commands::clear_recents,
+            commands::watch_documents,
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .expect("no se pudo iniciar mdreader");
+
+    app.run(|app, event| {
+        // Lo que quedo en memoria desde la ultima escritura periodica.
+        if let tauri::RunEvent::Exit = event {
+            app.state::<std::sync::Arc<store::Store>>().flush();
+        }
+    });
 }
 
 /// Apaga el renderizador DMA-BUF de WebKitGTK salvo que el usuario ya decidio.

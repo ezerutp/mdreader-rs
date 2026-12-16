@@ -7,14 +7,19 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use mdreader_core::folder::{self, Entry};
 use mdreader_core::links::{self, LinkTarget};
+use mdreader_core::state::{Prefs, Session};
 use mdreader_core::{highlight, render_with, RenderResult};
 use serde::Serialize;
-use tauri::{AppHandle, WebviewWindow};
+use tauri::{AppHandle, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
+
+use crate::store::{self, StartupState, Store};
+use crate::watch::Watcher;
 
 /// Un `.md` mas grande que esto casi seguro no es un documento para leer.
 const MAX_DOCUMENT_BYTES: u64 = 16 * 1024 * 1024;
@@ -26,12 +31,15 @@ pub struct Document {
     pub dir: PathBuf,
     /// False si el archivo no era UTF-8 valido y se reemplazaron bytes.
     pub utf8: bool,
+    /// Donde habia quedado la lectura, de 0 a 1.
+    pub progress: f64,
     pub render: RenderResult,
 }
 
-/// Lee y renderiza un documento.
+/// Lee y renderiza un documento. Con `record` cuenta como abierto (recientes);
+/// la recarga en vivo no lo pide.
 #[tauri::command]
-pub fn open_document(path: String) -> Result<Document, String> {
+pub fn open_document(store: State<'_, Arc<Store>>, path: String, record: Option<bool>) -> Result<Document, String> {
     let path = fs::canonicalize(&path).map_err(|e| format!("No se pudo abrir {path}: {e}"))?;
     let meta = fs::metadata(&path).map_err(|e| e.to_string())?;
     if !meta.is_file() {
@@ -51,19 +59,65 @@ pub fn open_document(path: String) -> Result<Document, String> {
     let dir = path.parent().unwrap_or(Path::new("/")).to_path_buf();
     let render = render_with(text, Some(&dir));
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    Ok(Document { path, name, dir, utf8, render })
+    let progress = if record.unwrap_or(true) { store::record_open(&store, &path) } else { store.read(|s| s.progress(&path)) };
+    Ok(Document { path, name, dir, utf8, progress, render })
 }
 
 /// Archivos pasados por linea de comandos, ya resueltos contra el directorio actual.
 #[tauri::command]
 pub fn initial_paths() -> Vec<PathBuf> {
-    std::env::args_os()
-        .skip(1)
-        .map(PathBuf::from)
-        .filter(|p| !p.to_string_lossy().starts_with('-'))
-        .filter_map(|p| fs::canonicalize(p).ok())
+    let cwd = std::env::current_dir().unwrap_or_default();
+    paths_from_args(std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()), &cwd)
+}
+
+/// Resuelve argumentos de linea de comandos contra `cwd`. Tambien la usa la
+/// instancia unica con los argumentos de la segunda invocacion, que trae su
+/// propio directorio de trabajo.
+pub fn paths_from_args(args: impl IntoIterator<Item = String>, cwd: &Path) -> Vec<PathBuf> {
+    args.into_iter()
+        .filter(|a| !a.starts_with('-'))
+        .map(|a| a.strip_prefix("file://").map(String::from).unwrap_or(a))
+        .filter_map(|a| fs::canonicalize(cwd.join(a)).ok())
         .filter(|p| p.is_file())
         .collect()
+}
+
+/// Preferencias, pestanas de la ultima sesion y recientes.
+#[tauri::command]
+pub fn get_state(store: State<'_, Arc<Store>>) -> StartupState {
+    store::startup(&store)
+}
+
+#[tauri::command]
+pub fn set_prefs(store: State<'_, Arc<Store>>, prefs: Prefs) {
+    store.update(|s| s.prefs = prefs);
+}
+
+#[tauri::command]
+pub fn save_progress(store: State<'_, Arc<Store>>, path: PathBuf, progress: f64) {
+    store.update(|s| s.set_progress(&path, progress));
+}
+
+#[tauri::command]
+pub fn save_session(store: State<'_, Arc<Store>>, tabs: Vec<PathBuf>, active: usize) {
+    store.update(|s| s.session = Session { tabs, active });
+}
+
+#[tauri::command]
+pub fn forget_recent(store: State<'_, Arc<Store>>, path: PathBuf) {
+    store.update(|s| s.forget(&path));
+}
+
+#[tauri::command]
+pub fn clear_recents(store: State<'_, Arc<Store>>) {
+    store.update(|s| s.clear_recents());
+}
+
+/// Documentos que se vigilan para la recarga en vivo. False si no hay
+/// vigilante (sin inotify, por ejemplo).
+#[tauri::command]
+pub fn watch_documents(watcher: State<'_, Watcher>, paths: Vec<PathBuf>) -> bool {
+    watcher.set(paths)
 }
 
 /// Dialogo para elegir uno o varios documentos.

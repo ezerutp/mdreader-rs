@@ -430,6 +430,14 @@ kbd {
 }
 .statusbar .mono { font-size: 11px; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .app:not(.has-doc) .doc-only { display: none; }
+.live { display: flex; align-items: center; gap: 6px; color: var(--ink-soft); }
+.live::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--success);
+}
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }

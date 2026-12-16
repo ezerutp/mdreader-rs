@@ -7,18 +7,16 @@
  * del documento llega ya saneado; igual se parsea en un <template> (inerte:
  * no carga imagenes ni corre nada) antes de ponerlo en la pagina.
  *
- * Las preferencias viven en localStorage hasta que el estado pase al nucleo
- * (state.rs, fase 4).
+ * Las preferencias, la posicion de cada documento y las pestanas se guardan
+ * del lado de Rust (state.rs); aca solo se reportan los cambios.
  */
 
 (function () {
   "use strict";
 
   var invoke = window.__TAURI__.core.invoke;
+  var listen = window.__TAURI__.event.listen;
 
-  var THEME_KEY = "mdreader.theme";
-  var ZOOM_KEY = "mdreader.zoom";
-  var WIDTH_KEY = "mdreader.fullWidth";
   var THEME_ORDER = ["system", "dark", "light"];
   var THEME_LABEL = { system: "Sistema", dark: "Oscuro", light: "Claro" };
   var ZOOM_MIN = 0.6;
@@ -36,6 +34,12 @@
   var nextTabId = 1;
   var folderCache = {};
   var openDirs = {};
+  var prefs = { theme: "system", zoom: 1, full_width: false, sidebar: true };
+  var liveReload = false;
+
+  function savePrefs() {
+    invoke("set_prefs", { prefs: prefs }).catch(function () {});
+  }
 
   function $(id) {
     return document.getElementById(id);
@@ -82,8 +86,7 @@
   /* ===== Tema ============================================================ */
 
   function themePreference() {
-    var saved = localStorage.getItem(THEME_KEY);
-    return THEME_ORDER.indexOf(saved) >= 0 ? saved : "system";
+    return THEME_ORDER.indexOf(prefs.theme) >= 0 ? prefs.theme : "system";
   }
 
   function isDark() {
@@ -104,20 +107,22 @@
 
   function cycleTheme() {
     var next = THEME_ORDER[(THEME_ORDER.indexOf(themePreference()) + 1) % THEME_ORDER.length];
-    localStorage.setItem(THEME_KEY, next);
+    prefs.theme = next;
+    savePrefs();
     applyTheme();
   }
 
   /* ===== Zoom y ancho ==================================================== */
 
   function zoom() {
-    var z = parseFloat(localStorage.getItem(ZOOM_KEY));
+    var z = prefs.zoom;
     return z >= ZOOM_MIN && z <= ZOOM_MAX ? z : 1;
   }
 
   function setZoom(z) {
     z = Math.round(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)) * 10) / 10;
-    localStorage.setItem(ZOOM_KEY, String(z));
+    prefs.zoom = z;
+    savePrefs();
     applyZoom();
   }
 
@@ -135,21 +140,28 @@
   }
 
   function applyWidth() {
-    var full = localStorage.getItem(WIDTH_KEY) === "1";
+    var full = !!prefs.full_width;
     app.classList.toggle("full-width", full);
     $("btn-width").classList.toggle("is-on", full);
   }
 
   function toggleWidth() {
-    localStorage.setItem(WIDTH_KEY, app.classList.contains("full-width") ? "0" : "1");
+    prefs.full_width = !prefs.full_width;
+    savePrefs();
     applyWidth();
   }
 
   /* ===== Panel lateral =================================================== */
 
+  function applySidebar() {
+    app.classList.toggle("no-sidebar", !prefs.sidebar);
+    $("btn-sidebar").classList.toggle("is-on", !!prefs.sidebar);
+  }
+
   function toggleSidebar() {
-    var hidden = app.classList.toggle("no-sidebar");
-    $("btn-sidebar").classList.toggle("is-on", !hidden);
+    prefs.sidebar = !prefs.sidebar;
+    savePrefs();
+    applySidebar();
   }
 
   /* ===== Scripts bajo demanda ============================================ */
@@ -184,7 +196,7 @@
     var nodes = container.querySelectorAll(".math");
     if (!nodes.length) return;
     loadStyle("vendor/katex.min.css");
-    loadScript("vendor/katex.min.js")
+    return loadScript("vendor/katex.min.js")
       .then(function () {
         nodes.forEach(function (node) {
           window.katex.render(node.textContent, node, {
@@ -205,7 +217,7 @@
       if (!node.dataset.source) node.dataset.source = node.textContent;
     });
     mermaidReady = mermaidReady || loadScript("vendor/mermaid.min.js");
-    mermaidReady
+    return mermaidReady
       .then(function () {
         window.mermaid.initialize({
           startOnLoad: false,
@@ -440,7 +452,8 @@
       if (fragment) toast("No hay una sección «" + fragment + "» en este documento");
       return;
     }
-    target.scrollIntoView({ block: "start" });
+    var view = tab.view;
+    view.scrollTop += target.getBoundingClientRect().top - view.getBoundingClientRect().top - 20;
     target.classList.remove("is-target");
     void target.offsetWidth;
     target.classList.add("is-target");
@@ -448,8 +461,8 @@
 
   /* ===== Pestanas e historial ============================================ */
 
-  function load(path) {
-    return invoke("open_document", { path: path });
+  function load(path, record) {
+    return invoke("open_document", { path: path, record: record !== false });
   }
 
   function findTab(path) {
@@ -472,8 +485,9 @@
     return load(path).then(function (doc) {
       var tab = { id: nextTabId++, entries: [{ path: doc.path, scroll: 0 }], index: 0, doc: null, view: null };
       tabs.push(tab);
-      show(tab, doc, fragment, 0);
+      show(tab, doc, fragment, fragment ? 0 : null);
       activate(tab);
+      tabsChanged();
     }, fail);
   }
 
@@ -484,8 +498,9 @@
       tab.entries = tab.entries.slice(0, tab.index + 1);
       tab.entries.push({ path: doc.path, scroll: 0 });
       tab.index++;
-      show(tab, doc, fragment, 0);
+      show(tab, doc, fragment, fragment ? 0 : null);
       activate(tab);
+      tabsChanged();
     }, fail);
   }
 
@@ -500,10 +515,12 @@
       tab.index = index;
       show(tab, doc, null, entry.scroll);
       activate(tab);
+      tabsChanged();
     }, fail);
   }
 
-  /* Pone un documento en la pestana, reemplazando lo que mostraba. */
+  /* Pone un documento en la pestana, reemplazando lo que mostraba.
+   * scroll: posicion en px; null retoma donde habia quedado la lectura. */
   function show(tab, doc, fragment, scroll) {
     var changedDoc = !tab.doc || tab.doc.path !== doc.path;
     if (changedDoc) tab.remoteAllowed = false;
@@ -514,19 +531,58 @@
     tab.view = view;
     view.hidden = tab !== active;
 
-    renderMath(view);
-    renderDiagrams(view);
-
-    requestAnimationFrame(function () {
+    /* Formulas y diagramas cambian la altura al dibujarse: la posicion se
+     * vuelve a aplicar cuando terminan, salvo que el usuario ya se haya movido. */
+    var placed = null;
+    var place = function () {
+      if (tab.view !== view || (placed !== null && view.scrollTop !== placed)) return;
       view.style.scrollBehavior = "auto";
       if (fragment) scrollToAnchor(tab, fragment);
-      else view.scrollTop = scroll || 0;
+      else if (scroll == null) view.scrollTop = doc.progress * (view.scrollHeight - view.clientHeight);
+      else view.scrollTop = scroll;
       view.style.scrollBehavior = "";
+      placed = view.scrollTop;
       if (tab === active) updateProgress();
-    });
+    };
+    Promise.all([renderMath(view), renderDiagrams(view)]).then(place);
+    requestAnimationFrame(place);
+  }
+
+  /* El archivo cambio afuera: se vuelve a leer sin mover el scroll. */
+  function reload(tab) {
+    var scroll = tab.view.scrollTop;
+    return load(tab.doc.path, false).then(
+      function (doc) {
+        tab.missing = false;
+        show(tab, doc, null, scroll);
+        if (tab === active) {
+          renderToc();
+          updateStatus();
+        }
+      },
+      function () {
+        /* Un guardado que borra y vuelve a crear pasa por aca un instante;
+         * solo se avisa una vez y la vista se queda como estaba. */
+        if (!tab.missing) toast("El archivo se borró o se movió: " + tab.doc.name);
+        tab.missing = true;
+      }
+    );
+  }
+
+  /* Pestanas abiertas cambiaron: se guarda la sesion y se vigilan sus archivos. */
+  function tabsChanged() {
+    var paths = tabs.map(function (t) { return t.doc.path; });
+    invoke("save_session", { tabs: paths, active: Math.max(0, tabs.indexOf(active)) }).catch(function () {});
+    invoke("watch_documents", { paths: paths })
+      .then(function (ok) {
+        liveReload = ok;
+        updateStatus();
+      })
+      .catch(function () {});
   }
 
   function activate(tab) {
+    var changed = active !== tab;
     active = tab;
     tabs.forEach(function (t) {
       if (t.view) t.view.hidden = t !== tab;
@@ -535,6 +591,7 @@
     renderSidebar();
     updateStatus();
     updateProgress();
+    if (changed) tabsChanged();
   }
 
   function closeTab(tab) {
@@ -552,6 +609,7 @@
       updateStatus();
       updateProgress();
     }
+    tabsChanged();
   }
 
   function cycleTab(delta) {
@@ -711,7 +769,16 @@
 
   var scrollQueued = false;
 
+  var saveTimer = null;
+
   function onScroll() {
+    if (active) {
+      var tab = active;
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(function () {
+        if (tab.view) invoke("save_progress", { path: tab.doc.path, progress: scrollRatio(tab) }).catch(function () {});
+      }, 500);
+    }
     if (scrollQueued) return;
     scrollQueued = true;
     requestAnimationFrame(function () {
@@ -739,6 +806,18 @@
     return current;
   }
 
+  /* Desplaza solo el panel. scrollIntoView en WebKit tambien mueve el
+   * documento aunque no sea ancestro de la fila, y lo manda al final. */
+  function revealInSidebar(row) {
+    var box = row.closest(".sidebar-scroll");
+    var top = row.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    var margin = 40;
+    if (top < margin) box.scrollTop += top - margin;
+    else if (top + row.offsetHeight > box.clientHeight - margin) {
+      box.scrollTop += top + row.offsetHeight - box.clientHeight + margin;
+    }
+  }
+
   function updateProgress() {
     var tab = active;
     if (!tab || !tab.view) {
@@ -761,15 +840,14 @@
     var rows = $("toc").querySelectorAll(".row");
     rows.forEach(function (row) {
       var on = !!heading && row.dataset.anchor === heading.anchor;
-      if (on && !row.classList.contains("is-current")) {
-        row.scrollIntoView({ block: "nearest" });
-      }
+      if (on && !row.classList.contains("is-current")) revealInSidebar(row);
       row.classList.toggle("is-current", on);
     });
   }
 
   function updateStatus() {
     var tab = active;
+    $("st-live").hidden = !tab || !liveReload;
     if (!tab) {
       $("st-doc").textContent = "Sin documento abierto";
       $("st-doc").title = "";
@@ -854,25 +932,50 @@
     else if (event.button === 4) go(1);
   });
 
-  applyTheme();
-  applyZoom();
-  applyWidth();
-  renderTabs();
+  function openAll(paths) {
+    return paths.reduce(function (chain, path) {
+      return chain.then(function () {
+        return openPath(path);
+      });
+    }, Promise.resolve());
+  }
 
+  listen("document-changed", function (event) {
+    tabs.forEach(function (tab) {
+      if (tab.doc && tab.doc.path === event.payload) reload(tab);
+    });
+  });
+  listen("folder-changed", function (event) {
+    delete folderCache[event.payload];
+    if (active && active.doc.dir === event.payload) renderFolder();
+  });
+  /* Otro `mdreader archivo.md` mientras esta ventana esta abierta. */
+  listen("open-paths", function (event) {
+    openAll(event.payload).catch(fail);
+  });
+
+  renderTabs();
   invoke("highlight_css").then(function (css) {
     $("hl-css").textContent = css;
   });
 
-  invoke("initial_paths")
-    .then(function (paths) {
-      return paths.reduce(function (chain, path) {
-        return chain.then(function () {
-          return openPath(path);
-        });
-      }, Promise.resolve());
-    })
-    .then(function () {
-      if (tabs.length) activate(tabs[0]);
+  /* Con archivos por linea de comandos se abren esos; sin argumentos vuelve
+   * la sesion anterior, con la pestana que estaba activa. */
+  Promise.all([invoke("get_state"), invoke("initial_paths")])
+    .then(function (results) {
+      var state = results[0];
+      var args = results[1];
+      prefs = state.prefs;
+      applyTheme();
+      applyZoom();
+      applyWidth();
+      applySidebar();
+      var restoring = !args.length;
+      var paths = restoring ? state.session.tabs : args;
+      return openAll(paths).then(function () {
+        var target = restoring ? findTab(paths[state.session.active]) : tabs[0];
+        if (target || tabs.length) activate(target || tabs[0]);
+      });
     })
     .catch(fail);
 })();

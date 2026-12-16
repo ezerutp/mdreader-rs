@@ -9,6 +9,7 @@ pub mod images;
 pub mod links;
 pub mod render;
 pub mod sanitize;
+pub mod state;
 pub mod toc;
 
 pub use render::{render, render_with, RenderResult};

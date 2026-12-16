@@ -18,6 +18,7 @@ Es un lector primero. La edición existe, pero como un modo aparte que se activa
 | **Búsqueda** | `Ctrl+F` con contador, resaltado y opción de distinguir mayúsculas |
 | **Render** | GFM completo, fórmulas con KaTeX, diagramas con Mermaid, código con colores |
 | **Live reload** | Guardas en tu editor y la vista se actualiza sin perder el scroll |
+| **Memoria** | Vuelve a las pestañas de la última vez y a donde dejaste cada documento |
 | **Exportar** | A PDF con `Ctrl+P`, sin cortar tablas ni bloques de código |
 | **Editar** | Modo opcional con vista previa en vivo (`Ctrl+E`) |
 | **Sin red** | Nada se carga de internet; las imágenes remotas se bloquean salvo que las permitas |
@@ -79,6 +80,24 @@ abriste el archivo.
 La interfaz no tiene permisos de plugins. Abrir un link, un archivo o el diálogo de abrir es un comando
 de Rust que decide qué se permite: los `.md` se abren adentro, la web va al navegador y un ejecutable
 nunca se lanza desde un documento.
+
+### Estado en `~/.local/state`
+
+La posición de cada documento, los recientes, las preferencias y las pestañas se guardan en
+`~/.local/state/mdreader-rs/state.json`: es estado y no configuración, y borrarlo solo pierde historial. Se
+escribe a un temporal que después se renombra, y si al leerlo está roto se aparta como `.roto` en vez de
+impedir que el lector abra.
+
+### La recarga en vivo vigila carpetas, no archivos
+
+Casi todos los editores guardan escribiendo un temporal y renombrándolo encima. Eso cambia el inodo, y un
+vigilante puesto sobre el archivo deja de recibir eventos después del primer guardado. Por eso se vigila la
+carpeta de cada documento abierto, y la ráfaga de eventos de un guardado se junta en un solo aviso.
+
+### Sin `scrollIntoView`
+
+En WebKitGTK, `scrollIntoView` sobre una fila del índice también desplaza el documento, aunque no sea su
+ancestro, y lo manda al final. El panel y el documento calculan su propio desplazamiento.
 
 ### Renderizador DMA-BUF apagado
 
