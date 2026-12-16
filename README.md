@@ -24,8 +24,8 @@ Es un lector primero. La edición existe, pero como un modo aparte que se activa
 | **Sin red** | Nada se carga de internet; las imágenes remotas se bloquean salvo que las permitas |
 
 Atajos: `Ctrl+O` abrir · `Ctrl+Shift+O` abrir carpeta · `Ctrl+K` paleta · `Ctrl+F` buscar ·
-`Enter` / `Shift+Enter` siguiente y anterior en la búsqueda · `Esc` cerrar · `Ctrl+W` cerrar pestaña ·
-`Ctrl+Tab` cambiar de pestaña · `Alt+←/→` atrás y adelante ·
+`Ctrl+P` exportar a PDF · `Enter` / `Shift+Enter` siguiente y anterior en la búsqueda · `Esc` cerrar ·
+`Ctrl+W` cerrar pestaña · `Ctrl+Tab` cambiar de pestaña · `Alt+←/→` atrás y adelante ·
 `Ctrl+B` panel · `Ctrl+Shift+W` ancho completo · `Ctrl+±` / `Ctrl+0` zoom · `Ctrl+Shift+T` tema.
 
 ## Desarrollo
@@ -114,6 +114,13 @@ La búsqueda recorre los nodos de texto del documento ya renderizado, salta el p
 y las fórmulas, y envuelve las coincidencias en `span` temporales. Al cerrar o cambiar de pestaña los
 desenvuelve y normaliza el texto, así no queda rastro. Por defecto ignora tildes y mayúsculas; `Aa` solo
 distingue mayúsculas.
+
+### Exportar a PDF sin diálogo de impresión
+
+Se llama a `webkit_print_operation_print` con el backend de archivo de GTK, a la impresora virtual que
+GTK traduce (se resuelve con gettext) y a un `output-uri` porque GTK 3 ignora `output-file`. Antes de
+exportar se fuerza el tema claro y se espera a que KaTeX y Mermaid estén dibujados; `print.css` deja solo
+la hoja, con A4 y márgenes de 15 mm, y evita cortar tablas, código, figuras y encabezados huérfanos.
 
 ### Sin `scrollIntoView`
 
