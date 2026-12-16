@@ -23,8 +23,9 @@ Es un lector primero. La edición existe, pero como un modo aparte que se activa
 | **Editar** | Modo opcional con vista previa en vivo (`Ctrl+E`) |
 | **Sin red** | Nada se carga de internet; las imágenes remotas se bloquean salvo que las permitas |
 
-Atajos: `Ctrl+O` abrir · `Ctrl+Shift+O` abrir carpeta · `Ctrl+F` buscar · `Enter` / `Shift+Enter` siguiente y anterior ·
-`Esc` cerrar búsqueda · `Ctrl+W` cerrar pestaña · `Ctrl+Tab` cambiar de pestaña · `Alt+←/→` atrás y adelante ·
+Atajos: `Ctrl+O` abrir · `Ctrl+Shift+O` abrir carpeta · `Ctrl+K` paleta · `Ctrl+F` buscar ·
+`Enter` / `Shift+Enter` siguiente y anterior en la búsqueda · `Esc` cerrar · `Ctrl+W` cerrar pestaña ·
+`Ctrl+Tab` cambiar de pestaña · `Alt+←/→` atrás y adelante ·
 `Ctrl+B` panel · `Ctrl+Shift+W` ancho completo · `Ctrl+±` / `Ctrl+0` zoom · `Ctrl+Shift+T` tema.
 
 ## Desarrollo
@@ -99,6 +100,13 @@ carpeta de cada documento abierto, y la ráfaga de eventos de un guardado se jun
 
 El lector no tiene un estado de carpeta abierta: elegir una carpeta abre su primer `.md` (con `README`
 primero) y el panel lateral muestra el resto de documentos de esa carpeta.
+
+### Una sola lista de comandos
+
+Los atajos, los botones y la paleta llaman al mismo registro de comandos con nombre, atajo y acción, así
+agregar uno queda disponible en los tres lugares. La paleta busca sin distinguir tildes ni mayúsculas
+sobre los encabezados del documento, los archivos recientes y de la carpeta, y los comandos; los prefijos
+`#`, `@` y `>` limitan la búsqueda a uno de esos grupos.
 
 ### Buscar no toca el HTML del documento
 
