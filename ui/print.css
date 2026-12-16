@@ -124,7 +124,8 @@
   }
 
   .code-tools,
-  .remote-notice {
+  .remote-notice,
+  .content-resizer {
     display: none !important;
   }
   .paper pre.mermaid {

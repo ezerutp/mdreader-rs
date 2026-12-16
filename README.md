@@ -132,6 +132,12 @@ y los iconos en `hicolor`; la asociación se hace con `xdg-mime default` sobre `
 `text/x-markdown`. La desinstalación borra también esas entradas de `mimeapps.list` y conserva el estado
 de lectura.
 
+### Ancho de la hoja y columnas ajustables
+
+En lectura, el ancho de la hoja se ajusta arrastrando sus bordes laterales (o con el teclado: `←/→`
+mueven 24 px y `Home` vuelve a 760 px). En edición se arrastra el divisor entre fuente y vista previa,
+y en todo el marco el borde del panel lateral. Los tres anchos se recuerdan en las preferencias.
+
 ### Editor con `textarea` y resaltado propio
 
 No se vendorizó CodeMirror 6: para un lector que edita de vez en cuando, un `textarea` transparente sobre

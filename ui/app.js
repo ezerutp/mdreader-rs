@@ -36,7 +36,7 @@
   var nextTabId = 1;
   var folderCache = {};
   var openDirs = {};
-  var prefs = { theme: "system", zoom: 1, full_width: false, sidebar: true, edit_split: 0.5, sidebar_width: 272 };
+  var prefs = { theme: "system", zoom: 1, full_width: false, sidebar: true, edit_split: 0.5, sidebar_width: 272, content_width: 760 };
   var recents = [];
   var search = { open: false, query: "", caseSensitive: false, hits: [], index: 0, view: null };
   var palette = { open: false, items: [], selected: 0, query: "" };
@@ -327,6 +327,76 @@
     });
   }
 
+  function contentWidth() {
+    var width = prefs.content_width;
+    return width >= 360 && width <= 2000 ? width : 760;
+  }
+
+  function applyContentWidth() {
+    root.style.setProperty("--paper-width", contentWidth() + "px");
+    document.querySelectorAll(".content-resizer").forEach(function (node) {
+      node.setAttribute("aria-valuenow", String(Math.round(contentWidth())));
+    });
+  }
+
+  function setContentWidth(width) {
+    prefs.content_width = Math.round(Math.min(2000, Math.max(360, width)));
+    applyContentWidth();
+  }
+
+  function initContentResizer(tab, paper, side) {
+    var resizer = el("div", "content-resizer content-resizer-" + side);
+    resizer.tabIndex = 0;
+    resizer.setAttribute("role", "separator");
+    resizer.setAttribute("aria-orientation", "vertical");
+    resizer.setAttribute("aria-label", "Ajustar ancho del contenido");
+    resizer.setAttribute("aria-valuemin", "360");
+    resizer.setAttribute("aria-valuemax", "2000");
+    resizer.setAttribute("aria-valuenow", String(Math.round(contentWidth())));
+    resizer.addEventListener("pointerdown", function (event) {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      resizer.setPointerCapture(event.pointerId);
+      resizer.classList.add("is-dragging");
+      var scroller = paper.closest(".doc-scroll");
+      var box = paper.getBoundingClientRect();
+      var center = box.left + box.width / 2;
+      var available = Math.max(120, scroller.clientWidth - 64);
+      var move = function (moveEvent) {
+        var width = side === "right" ? (moveEvent.clientX - center) * 2 : (center - moveEvent.clientX) * 2;
+        var min = Math.min(360, available);
+        var max = Math.max(min, available);
+        setContentWidth(Math.min(max, Math.max(min, width)));
+      };
+      var end = function () {
+        resizer.classList.remove("is-dragging");
+        resizer.removeEventListener("pointermove", move);
+        resizer.removeEventListener("pointerup", end);
+        resizer.removeEventListener("pointercancel", end);
+        savePrefs();
+      };
+      resizer.addEventListener("pointermove", move);
+      resizer.addEventListener("pointerup", end);
+      resizer.addEventListener("pointercancel", end);
+    });
+    resizer.addEventListener("dblclick", function () {
+      setContentWidth(760);
+      savePrefs();
+    });
+    resizer.addEventListener("keydown", function (event) {
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        setContentWidth(contentWidth() + (event.key === "ArrowRight" ? 24 : -24));
+        savePrefs();
+      } else if (event.key === "Home") {
+        event.preventDefault();
+        setContentWidth(760);
+        savePrefs();
+      }
+    });
+    return resizer;
+  }
+
   function initSidebarResizer() {
     var resizer = $("sidebar-resizer");
     if (!resizer) return;
@@ -469,6 +539,8 @@
       paper.appendChild(remoteNotice(tab, doc.render.remote_images));
     }
     paper.appendChild(body);
+    paper.appendChild(initContentResizer(tab, paper, "left"));
+    paper.appendChild(initContentResizer(tab, paper, "right"));
     wrap.appendChild(paper);
     scroller.appendChild(wrap);
 
@@ -2579,6 +2651,7 @@
       applySidebar();
       applySidebarWidth();
       applyEditSplit();
+      applyContentWidth();
       renderRecents();
       var restoring = !args.length;
       var paths = restoring ? state.session.tabs : args;
