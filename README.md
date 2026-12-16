@@ -70,6 +70,8 @@ design/   diseno en FigCraft; los colores se exportan a ui/tokens.css
 ```
 
 El núcleo no depende de Tauri ni de WebKit, así que sus pruebas corren sin levantar una ventana.
+Los comandos que leen y renderizan documentos corren fuera del hilo de la ventana para que un archivo
+grande no la trabe.
 
 ## Decisiones de diseño
 
@@ -89,8 +91,8 @@ bloquea la red, así que cargarlos de un CDN sería justo lo que el bloqueo romp
 Las imágenes locales no se cargan con `file://`: se piden por `mdimg://`, cuyo manejador solo entrega
 archivos con extensión de imagen, así que un documento no puede usarlo para leer otra cosa del disco.
 Las remotas se reescriben a `mdremote:` en el núcleo, un esquema que la CSP no permite, y no generan
-ninguna petición hasta que se permiten para ese documento. Así un píxel de seguimiento no sabe cuándo
-abriste el archivo.
+ninguna petición hasta que se permiten para ese documento; el permiso queda recordado en el estado. Así
+un píxel de seguimiento no sabe cuándo abriste el archivo.
 
 ### Los links pasan por Rust
 
