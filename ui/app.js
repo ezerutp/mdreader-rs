@@ -40,6 +40,9 @@
   var recents = [];
   var search = { open: false, query: "", caseSensitive: false, hits: [], index: 0, view: null };
   var palette = { open: false, items: [], selected: 0, query: "" };
+  var exporting = false;
+  var pdfToastTimer = null;
+  var currentPdfPath = "";
   var liveReload = false;
 
   function savePrefs() {
@@ -363,15 +366,18 @@
   }
 
   /* Mermaid hornea los colores en el SVG: con otro tema hay que redibujar. */
-  function redrawDiagrams() {
-    tabs.forEach(function (tab) {
-      if (!tab.view) return;
-      tab.view.querySelectorAll("pre.mermaid[data-source]").forEach(function (node) {
-        node.removeAttribute("data-processed");
-        node.textContent = node.dataset.source;
-      });
-      renderDiagrams(tab.view);
+  function redrawDiagramsIn(tab) {
+    if (!tab || !tab.view) return Promise.resolve();
+    tab.view.querySelectorAll("pre.mermaid[data-source]").forEach(function (node) {
+      node.removeAttribute("data-processed");
+      node.textContent = node.dataset.source;
     });
+    tab.diagramsReady = renderDiagrams(tab.view) || Promise.resolve();
+    return tab.diagramsReady;
+  }
+
+  function redrawDiagrams() {
+    return Promise.all(tabs.map(redrawDiagramsIn));
   }
 
   /* ===== Vista de un documento =========================================== */
@@ -798,6 +804,7 @@
     { id: "open-file", name: "Abrir archivo…", shortcut: "Ctrl O", icon: "file", frequent: true, run: pickAndOpen },
     { id: "open-folder", name: "Abrir carpeta…", shortcut: "Ctrl Shift O", icon: "folder", frequent: true, run: pickFolderAndOpen },
     { id: "search-doc", name: "Buscar en el documento", shortcut: "Ctrl F", icon: "search", frequent: true, when: function () { return !!active; }, run: openSearch },
+    { id: "export-pdf", name: "Exportar a PDF…", shortcut: "Ctrl P", icon: "pdf", frequent: true, when: function () { return !!active; }, run: exportPdf },
     { id: "theme", name: nextThemeName, shortcut: "Ctrl Shift T", icon: nextThemeIcon, frequent: true, run: cycleTheme },
     { id: "sidebar", name: "Mostrar u ocultar el índice", shortcut: "Ctrl B", icon: "panel", frequent: true, run: toggleSidebar },
     { id: "width", name: "Ancho completo", shortcut: "Ctrl Shift W", icon: "width", frequent: true, run: toggleWidth },
@@ -1219,7 +1226,10 @@
       placed = view.scrollTop;
       if (tab === active) updateProgress();
     };
-    Promise.all([renderMath(view), renderDiagrams(view)]).then(place);
+    tab.mathReady = renderMath(view) || Promise.resolve();
+    tab.diagramsReady = renderDiagrams(view) || Promise.resolve();
+    tab.renderReady = Promise.all([tab.mathReady, tab.diagramsReady]);
+    tab.renderReady.then(place);
     requestAnimationFrame(place);
   }
 
@@ -1333,6 +1343,7 @@
     app.classList.toggle("has-doc", !!tab);
     $("home").hidden = !!tab;
     if (!tab) renderRecents();
+    updatePdfButton();
     var title = tab ? (tab.doc.render.title || tab.doc.name) + " — mdreader" : "mdreader";
     invoke("set_title", { title: title }).catch(function () {});
   }
@@ -1588,6 +1599,96 @@
     return null;
   }
 
+  /* ===== Exportar a PDF ================================================== */
+
+  function updatePdfButton() {
+    $("btn-pdf").disabled = !active || exporting;
+  }
+
+  function pdfDefaultPath(mdPath) {
+    return MARKDOWN_EXT.test(mdPath) ? mdPath.replace(MARKDOWN_EXT, ".pdf") : mdPath + ".pdf";
+  }
+
+  function afterLayout() {
+    return new Promise(function (resolve) {
+      requestAnimationFrame(function () {
+        requestAnimationFrame(resolve);
+      });
+      /* Si la ventana esta oculta o el motor frena los frames, no se cuelga. */
+      setTimeout(resolve, 120);
+    });
+  }
+
+  /* Fuerza el tema claro mientras el tema activo sea oscuro, y espera a que
+   * KaTeX y Mermaid esten dibujados en ese tema antes de imprimir. */
+  function preparePrint(tab) {
+    var forced = isDark();
+    var ready;
+    if (forced) {
+      root.setAttribute("data-theme", "light");
+      ready = Promise.all([tab.mathReady || Promise.resolve(), redrawDiagramsIn(tab)]);
+    } else {
+      ready = Promise.all([tab.mathReady || Promise.resolve(), tab.diagramsReady || Promise.resolve()]);
+    }
+    return ready.then(afterLayout).then(function () { return forced; });
+  }
+
+  function exportPdf() {
+    if (!active || !active.view || exporting) return;
+    exporting = true;
+    updatePdfButton();
+    var tab = active;
+    var forced = false;
+    invoke("pick_pdf_path", { defaultPath: pdfDefaultPath(tab.doc.path) })
+      .then(function (path) {
+        if (!path) return null;
+        return preparePrint(tab).then(function (didForce) {
+          forced = didForce;
+          return invoke("export_pdf", { path: path }).then(function (info) {
+            return { path: path, info: info };
+          });
+        }).then(
+          function (result) {
+            if (forced) applyTheme();
+            return result;
+          },
+          function (err) {
+            if (forced) applyTheme();
+            throw err;
+          }
+        );
+      })
+      .then(function (result) {
+        exporting = false;
+        updatePdfButton();
+        if (result) showPdfToast(result.path, result.info);
+      })
+      .catch(function (err) {
+        exporting = false;
+        updatePdfButton();
+        fail(err);
+      });
+  }
+
+  function showPdfToast(path, info) {
+    currentPdfPath = path;
+    var name = path.split("/").pop() || path;
+    var pages = info.pages === 1 ? "1 página" : info.pages + " páginas";
+    $("pdf-sub").textContent = name + " · " + pages + " · " + info.size;
+    $("pdf-toast").hidden = false;
+    clearTimeout(pdfToastTimer);
+    pdfToastTimer = setTimeout(function () {
+      $("pdf-toast").hidden = true;
+    }, 8000);
+  }
+
+  function openExportedPdf() {
+    if (!currentPdfPath) return;
+    clearTimeout(pdfToastTimer);
+    $("pdf-toast").hidden = true;
+    invoke("open_path", { path: currentPdfPath }).catch(fail);
+  }
+
   /* ===== Atajos ========================================================== */
 
   function onKey(event) {
@@ -1641,6 +1742,7 @@
     else if (lower === "o") runCommand("open-file");
     else if (lower === "w") runCommand("close-tab");
     else if (lower === "f") runCommand("search-doc");
+    else if (lower === "p") runCommand("export-pdf");
     else if (key === "+" || key === "=") runCommand("zoom-in");
     else if (key === "-") runCommand("zoom-out");
     else if (key === "0") runCommand("zoom-reset");
@@ -1661,6 +1763,8 @@
   $("btn-sidebar").addEventListener("click", function () { runCommand("sidebar"); });
   $("btn-width").addEventListener("click", function () { runCommand("width"); });
   $("btn-open").addEventListener("click", function () { runCommand("open-file"); });
+  $("btn-pdf").addEventListener("click", function () { runCommand("export-pdf"); });
+  $("pdf-open").addEventListener("click", openExportedPdf);
   $("home-open").addEventListener("click", function () { runCommand("open-file"); });
   $("home-folder").addEventListener("click", function () { runCommand("open-folder"); });
   $("home-search").addEventListener("click", openPalette);

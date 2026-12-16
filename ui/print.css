@@ -1,0 +1,142 @@
+/* Hoja de estilos de impresion y exportacion a PDF.
+ *
+ * Solo sale la hoja del documento activo: se ocultan barras, panel, avisos y
+ * pestanas ocultas. El resaltado temporal de la busqueda no se imprime.
+ * Los cortes evitan partir tablas, codigo, figuras y encabezados huerfanos.
+ */
+
+@page {
+  size: A4;
+  margin: 15mm;
+}
+
+@media print {
+  html, body {
+    height: auto;
+    overflow: visible;
+    background: var(--bg-paper);
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .app {
+    display: block;
+    height: auto;
+  }
+
+  .topbar,
+  .sidebar,
+  .statusbar,
+  .search-bar,
+  .palette-backdrop,
+  .drop-overlay,
+  .toast,
+  .pdf-toast,
+  .home,
+  .progress-line {
+    display: none !important;
+  }
+
+  .body {
+    display: block;
+    min-height: 0;
+  }
+
+  .canvas {
+    position: static;
+    background: transparent;
+  }
+
+  .doc-scroll {
+    position: static;
+    inset: auto;
+    overflow: visible;
+    height: auto;
+    scroll-behavior: auto;
+  }
+  .doc-scroll[hidden] { display: none !important; }
+
+  .doc-wrap { padding: 0; }
+
+  .paper {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--ink-body);
+    font-size: 10.5pt;
+    line-height: 1.55;
+  }
+
+  .paper h1, .paper h2, .paper h3,
+  .paper h4, .paper h5, .paper h6 {
+    break-after: avoid;
+    page-break-after: avoid;
+    break-inside: avoid;
+  }
+
+  .paper p, .paper li {
+    orphans: 2;
+    widows: 2;
+  }
+
+  .paper table,
+  .paper .table-scroll,
+  .paper pre,
+  .paper .code-block,
+  .paper figure,
+  .paper img,
+  .paper svg,
+  .paper .math.block,
+  .paper blockquote,
+  .paper details,
+  .paper .footnote-definition {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .paper tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .paper .table-scroll {
+    overflow: visible;
+  }
+  .paper table {
+    width: 100%;
+  }
+
+  .paper pre {
+    overflow: visible;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .paper pre code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .paper .code-block pre {
+    padding-right: 1.1em;
+  }
+
+  .code-tools,
+  .remote-notice {
+    display: none !important;
+  }
+  .paper pre.mermaid {
+    border: 0;
+    background: transparent;
+  }
+  .paper .math.block {
+    overflow: visible;
+  }
+  .paper .search-hit {
+    background: transparent !important;
+    color: inherit !important;
+  }
+  .paper .is-target {
+    animation: none;
+  }
+}
