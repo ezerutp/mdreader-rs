@@ -463,7 +463,7 @@
 
   function allowRemote(tab) {
     tab.remoteAllowed = true;
-    var view = tab.view;
+    var view = tab.mode === "edit" && tab.editor ? tab.editor.paper : tab.view;
     var notice = view.querySelector(".remote-notice");
     if (notice) notice.remove();
     view.querySelectorAll(".remote-blocked").forEach(function (holder) {
@@ -585,12 +585,14 @@
   }
 
   function scrollToAnchor(tab, fragment) {
-    var target = fragment && tab.view.querySelector('[id="' + CSS.escape(fragment) + '"]');
+    var editing = tab.mode === "edit" && tab.editor;
+    var root = editing ? tab.editor.paper : tab.view;
+    var view = editing ? tab.editor.previewScroll : tab.view;
+    var target = fragment && root.querySelector('[id="' + CSS.escape(fragment) + '"]');
     if (!target) {
       if (fragment) toast("No hay una sección «" + fragment + "» en este documento");
       return;
     }
-    var view = tab.view;
     view.scrollTop += target.getBoundingClientRect().top - view.getBoundingClientRect().top - 20;
     target.classList.remove("is-target");
     void target.offsetWidth;
@@ -740,7 +742,7 @@
   }
 
   function openSearch() {
-    if (!active) return;
+    if (!active || active.mode === "edit") return;
     search.open = true;
     $("search-bar").hidden = false;
     var input = $("search-input");
@@ -771,7 +773,7 @@
   /* Si la pestana activa cambio, la busqueda se aplica a su documento. */
   function syncSearchToActive() {
     if (!search.open) return;
-    if (!active || !active.view) {
+    if (!active || !active.view || active.mode === "edit") {
       closeSearch();
       return;
     }
@@ -803,8 +805,10 @@
   var commands = [
     { id: "open-file", name: "Abrir archivo…", shortcut: "Ctrl O", icon: "file", frequent: true, run: pickAndOpen },
     { id: "open-folder", name: "Abrir carpeta…", shortcut: "Ctrl Shift O", icon: "folder", frequent: true, run: pickFolderAndOpen },
-    { id: "search-doc", name: "Buscar en el documento", shortcut: "Ctrl F", icon: "search", frequent: true, when: function () { return !!active; }, run: openSearch },
-    { id: "export-pdf", name: "Exportar a PDF…", shortcut: "Ctrl P", icon: "pdf", frequent: true, when: function () { return !!active; }, run: exportPdf },
+    { id: "search-doc", name: "Buscar en el documento", shortcut: "Ctrl F", icon: "search", frequent: true, when: function () { return !!active && active.mode !== "edit"; }, run: openSearch },
+    { id: "export-pdf", name: "Exportar a PDF…", shortcut: "Ctrl P", icon: "pdf", frequent: true, when: function () { return !!active && active.mode !== "edit"; }, run: exportPdf },
+    { id: "toggle-mode", name: function () { return active && active.mode === "edit" ? "Volver a lectura" : "Editar documento"; }, shortcut: "Ctrl E", icon: function () { return active && active.mode === "edit" ? "book" : "pen"; }, frequent: true, when: function () { return !!active; }, run: toggleEditMode },
+    { id: "save-document", name: "Guardar documento", shortcut: "Ctrl S", icon: "check", when: function () { return !!active && active.dirty; }, run: saveActiveTab },
     { id: "theme", name: nextThemeName, shortcut: "Ctrl Shift T", icon: nextThemeIcon, frequent: true, run: cycleTheme },
     { id: "sidebar", name: "Mostrar u ocultar el índice", shortcut: "Ctrl B", icon: "panel", frequent: true, run: toggleSidebar },
     { id: "width", name: "Ancho completo", shortcut: "Ctrl Shift W", icon: "width", frequent: true, run: toggleWidth },
@@ -1141,6 +1145,438 @@
     if (item) activatePaletteItem(item, newTab);
   }
 
+  /* ===== Modo edicion ==================================================== */
+
+  var pendingCloseTabs = [];
+  var pendingWindow = null;
+
+  function escapeHtml(text) {
+    return String(text)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  }
+
+  function highlightInline(text) {
+    var out = "";
+    var re = /(`[^`\n]*`)|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(_[^_\n]+_)|(\[[^\]]+\]\([^)]+\))|(\$[^$\n]+\$)/g;
+    var last = 0;
+    var match;
+    while ((match = re.exec(text))) {
+      out += escapeHtml(text.slice(last, match.index));
+      var cls = "hl-code-inline";
+      if (match[2]) cls = "hl-strong";
+      else if (match[3] || match[4]) cls = "hl-em";
+      else if (match[5]) cls = "hl-link";
+      else if (match[6]) cls = "hl-math";
+      out += '<span class="' + cls + '">' + escapeHtml(match[0]) + "</span>";
+      last = re.lastIndex;
+    }
+    out += escapeHtml(text.slice(last));
+    return out;
+  }
+
+  function highlightMarkdownText(source) {
+    var lines = source.split("\n");
+    var inFence = false;
+    var out = [];
+    lines.forEach(function (line) {
+      if (/^\s*(```+|~~~+)/.test(line)) {
+        out.push('<span class="hl-fence">' + escapeHtml(line) + "</span>");
+        inFence = !inFence;
+        return;
+      }
+      if (inFence) {
+        out.push('<span class="hl-code">' + escapeHtml(line) + "</span>");
+        return;
+      }
+      if (/^\s*#{1,6}\s/.test(line)) {
+        out.push('<span class="hl-heading">' + escapeHtml(line) + "</span>");
+        return;
+      }
+      if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
+        out.push('<span class="hl-fence">' + escapeHtml(line) + "</span>");
+        return;
+      }
+      var quote = /^(\s*>\s?)(.*)$/.exec(line);
+      if (quote) {
+        out.push('<span class="hl-fence">' + escapeHtml(quote[1]) + "</span>" + highlightInline(quote[2]));
+        return;
+      }
+      var list = /^(\s*(?:[-*+]|\d+\.)\s+)(.*)$/.exec(line);
+      if (list) {
+        out.push('<span class="hl-marker">' + escapeHtml(list[1]) + "</span>" + highlightInline(list[2]));
+        return;
+      }
+      out.push(highlightInline(line));
+    });
+    return out.join("\n");
+  }
+
+  function updateEditorHighlight(tab) {
+    if (!tab.editor) return;
+    var input = tab.editor.input;
+    var source = input.value;
+    tab.editor.highlight.innerHTML = highlightMarkdownText(source);
+    var count = source.split("\n").length;
+    var nums = [];
+    for (var i = 1; i <= count; i++) nums.push(String(i));
+    tab.editor.lines.textContent = nums.join("\n");
+    syncEditorScroll(tab);
+  }
+
+  function syncEditorScroll(tab) {
+    var ed = tab.editor;
+    if (!ed) return;
+    ed.highlight.scrollTop = ed.input.scrollTop;
+    ed.highlight.scrollLeft = ed.input.scrollLeft;
+    ed.gutter.scrollTop = ed.input.scrollTop;
+  }
+
+  function scrollRatioOf(node) {
+    var max = node.scrollHeight - node.clientHeight;
+    return max > 0 ? Math.min(1, Math.max(0, node.scrollTop / max)) : 0;
+  }
+
+  function onEditorScroll(tab) {
+    var ed = tab.editor;
+    if (!ed) return;
+    syncEditorScroll(tab);
+    if (ed.lock === "preview") return;
+    ed.lock = "input";
+    var ratio = scrollRatioOf(ed.input);
+    ed.previewScroll.scrollTop = ratio * (ed.previewScroll.scrollHeight - ed.previewScroll.clientHeight);
+    requestAnimationFrame(function () {
+      if (ed.lock === "input") ed.lock = null;
+    });
+  }
+
+  function onPreviewScroll(tab) {
+    var ed = tab.editor;
+    if (!ed) return;
+    if (ed.lock === "input") return;
+    ed.lock = "preview";
+    var ratio = scrollRatioOf(ed.previewScroll);
+    ed.input.scrollTop = ratio * (ed.input.scrollHeight - ed.input.clientHeight);
+    syncEditorScroll(tab);
+    requestAnimationFrame(function () {
+      if (ed.lock === "preview") ed.lock = null;
+    });
+  }
+
+  function updateCursorStatus(tab) {
+    if (!tab || !tab.editor || tab !== active || tab.mode !== "edit") return;
+    var input = tab.editor.input;
+    var before = input.value.slice(0, input.selectionStart || 0);
+    var lines = before.split("\n");
+    var line = lines.length;
+    var col = lines[lines.length - 1].length + 1;
+    $("st-cursor").textContent = "Ln " + line + ", Col " + col;
+  }
+
+  function updateDirty(tab) {
+    var dirty = tab.source !== tab.savedSource;
+    var changed = tab.dirty !== dirty;
+    tab.dirty = dirty;
+    if (changed) renderTabs();
+    if (tab === active) updateStatus();
+  }
+
+  function renderPreviewContent(tab, result) {
+    if (!tab.editor) return;
+    var ed = tab.editor;
+    var ratio = scrollRatioOf(ed.previewScroll);
+    var template = document.createElement("template");
+    template.innerHTML = result.html;
+    var body = template.content;
+    prepareImages(body, tab);
+    prepareCode(body);
+    prepareTables(body);
+    prepareLinks(body);
+    ed.paper.textContent = "";
+    if (result.remote_images > 0 && !tab.remoteAllowed) ed.paper.appendChild(remoteNotice(tab, result.remote_images));
+    ed.paper.appendChild(body);
+    Promise.all([renderMath(ed.paper), renderDiagrams(ed.paper)]).then(function () {
+      ed.previewScroll.scrollTop = ratio * Math.max(0, ed.previewScroll.scrollHeight - ed.previewScroll.clientHeight);
+    });
+  }
+
+  function schedulePreview(tab) {
+    clearTimeout(tab.previewTimer);
+    tab.previewTimer = setTimeout(function () { renderPreviewNow(tab); }, 180);
+  }
+
+  function renderPreviewNow(tab) {
+    if (!tab || !tab.editor) return;
+    clearTimeout(tab.previewTimer);
+    var source = tab.source;
+    var seq = ++tab.previewSeq;
+    invoke("render_source", { path: tab.doc.path, source: source }).then(function (result) {
+      if (tab.previewSeq !== seq || tab.source !== source) return;
+      tab.doc.render = result;
+      tab.readStale = true;
+      renderPreviewContent(tab, result);
+      if (tab === active) {
+        renderToc();
+        updateStatus();
+      }
+    }).catch(fail);
+  }
+
+  function buildEditView(tab) {
+    var split = el("div", "edit-split");
+    var sourcePane = el("div", "edit-source");
+    var gutter = el("div", "edit-gutter");
+    var lines = el("div", "edit-lines");
+    gutter.appendChild(lines);
+    var code = el("div", "edit-code");
+    var highlight = el("pre", "edit-highlight");
+    highlight.setAttribute("aria-hidden", "true");
+    var input = document.createElement("textarea");
+    input.className = "edit-input";
+    input.spellcheck = false;
+    input.setAttribute("wrap", "off");
+    input.setAttribute("autocomplete", "off");
+    input.setAttribute("autocapitalize", "off");
+    input.setAttribute("aria-label", "Fuente Markdown");
+    code.appendChild(highlight);
+    code.appendChild(input);
+    sourcePane.appendChild(gutter);
+    sourcePane.appendChild(code);
+
+    var previewPane = el("div", "edit-preview-pane");
+    var previewScroll = el("div", "edit-preview-scroll");
+    var paper = el("article", "paper");
+    paper.addEventListener("click", onDocClick);
+    previewScroll.appendChild(paper);
+    previewPane.appendChild(previewScroll);
+
+    var conflict = el("div", "conflict-bar");
+    conflict.hidden = true;
+    conflict.appendChild(el("span", "conflict-text", "El archivo cambió en disco mientras lo editabas."));
+    var reloadBtn = el("button", "conflict-reload", "Recargar del disco");
+    var keepBtn = el("button", "conflict-keep", "Conservar mis cambios");
+    conflict.appendChild(reloadBtn);
+    conflict.appendChild(keepBtn);
+
+    split.appendChild(sourcePane);
+    split.appendChild(previewPane);
+    split.appendChild(conflict);
+    split.hidden = true;
+    canvas.insertBefore(split, $("toast"));
+    tab.editView = split;
+    tab.editor = { input: input, highlight: highlight, lines: lines, gutter: gutter, previewScroll: previewScroll, paper: paper, conflict: conflict };
+    input.value = tab.source;
+
+    input.addEventListener("input", function () {
+      tab.source = input.value;
+      updateEditorHighlight(tab);
+      updateDirty(tab);
+      updateCursorStatus(tab);
+      schedulePreview(tab);
+    });
+    input.addEventListener("keydown", function (event) {
+      if (event.key !== "Tab" || event.ctrlKey || event.altKey) return;
+      event.preventDefault();
+      var start = input.selectionStart;
+      var end = input.selectionEnd;
+      input.value = input.value.slice(0, start) + "  " + input.value.slice(end);
+      input.selectionStart = input.selectionEnd = start + 2;
+      tab.source = input.value;
+      updateEditorHighlight(tab);
+      updateDirty(tab);
+      updateCursorStatus(tab);
+      schedulePreview(tab);
+    });
+    input.addEventListener("keyup", function () { updateCursorStatus(tab); });
+    input.addEventListener("click", function () { updateCursorStatus(tab); });
+    input.addEventListener("select", function () { updateCursorStatus(tab); });
+    input.addEventListener("scroll", function () { onEditorScroll(tab); });
+    previewScroll.addEventListener("scroll", function () { onPreviewScroll(tab); });
+    reloadBtn.addEventListener("click", function () { applyConflictReload(tab); });
+    keepBtn.addEventListener("click", function () { keepConflictChanges(tab); });
+
+    updateEditorHighlight(tab);
+    renderPreviewContent(tab, tab.doc.render);
+    renderPreviewNow(tab);
+  }
+
+  function handleExternalChange(tab, doc) {
+    if (tab.saving) return;
+    if (tab.source === tab.savedSource) {
+      if (doc.source === tab.source) {
+        tab.doc = doc;
+        return;
+      }
+      tab.doc = doc;
+      tab.source = doc.source;
+      tab.savedSource = doc.source;
+      tab.dirty = false;
+      tab.conflictDoc = null;
+      tab.readStale = true;
+      tab.previewSeq++;
+      clearTimeout(tab.previewTimer);
+      if (tab.editor) {
+        var input = tab.editor.input;
+        var pos = input.selectionStart;
+        var top = input.scrollTop;
+        var left = input.scrollLeft;
+        input.value = tab.source;
+        input.selectionStart = input.selectionEnd = Math.min(pos, input.value.length);
+        input.scrollTop = top;
+        input.scrollLeft = left;
+        updateEditorHighlight(tab);
+        tab.editor.conflict.hidden = true;
+      }
+      renderPreviewContent(tab, doc.render);
+      renderTabs();
+      if (tab === active) {
+        renderToc();
+        updateStatus();
+        updateCursorStatus(tab);
+      }
+      return;
+    }
+    if (doc.source === tab.savedSource) return;
+    var first = !tab.conflictDoc;
+    if (tab.mode !== "edit") setMode(tab, "edit");
+    tab.conflictDoc = doc;
+    if (tab.editor) tab.editor.conflict.hidden = false;
+    if (first) toast("El archivo cambió en disco mientras lo editabas");
+  }
+
+  function applyConflictReload(tab) {
+    var doc = tab.conflictDoc;
+    if (!doc) return;
+    tab.conflictDoc = null;
+    tab.doc = doc;
+    tab.source = doc.source;
+    tab.savedSource = doc.source;
+    tab.dirty = false;
+    tab.readStale = true;
+    tab.previewSeq++;
+    clearTimeout(tab.previewTimer);
+    if (tab.editor) {
+      var input = tab.editor.input;
+      input.value = tab.source;
+      input.scrollTop = 0;
+      input.scrollLeft = 0;
+      updateEditorHighlight(tab);
+      tab.editor.conflict.hidden = true;
+    }
+    renderPreviewContent(tab, doc.render);
+    renderTabs();
+    if (tab === active) {
+      renderToc();
+      updateStatus();
+      updateCursorStatus(tab);
+    }
+  }
+
+  function keepConflictChanges(tab) {
+    tab.conflictDoc = null;
+    if (tab.editor) tab.editor.conflict.hidden = true;
+    toast("Se conservan tus cambios: al guardar se sobrescribe el archivo");
+  }
+
+  function saveTab(tab) {
+    if (!tab) return Promise.resolve(false);
+    if (tab.saving) return Promise.resolve(false);
+    if (tab.source === tab.savedSource) return Promise.resolve(true);
+    tab.saving = true;
+    return invoke("save_document", { path: tab.doc.path, content: tab.source }).then(
+      function (doc) {
+        tab.saving = false;
+        tab.doc = doc;
+        tab.source = doc.source;
+        tab.savedSource = doc.source;
+        tab.dirty = false;
+        tab.conflictDoc = null;
+        tab.readStale = true;
+        if (tab.editor) {
+          if (tab.editor.input.value !== tab.source) {
+            tab.editor.input.value = tab.source;
+            updateEditorHighlight(tab);
+          }
+          tab.editor.conflict.hidden = true;
+        }
+        renderTabs();
+        if (tab === active) {
+          updateStatus();
+          updateCursorStatus(tab);
+        }
+        return true;
+      },
+      function (err) {
+        tab.saving = false;
+        fail(err);
+        return false;
+      }
+    );
+  }
+
+  function saveActiveTab() {
+    if (active) saveTab(active);
+  }
+
+  function setMode(tab, mode) {
+    if (!tab || tab.mode === mode) return;
+    tab.mode = mode;
+    if (mode === "edit" && search.open) closeSearch();
+    if (mode === "read" && tab.readStale && tab.doc) {
+      var oldScroll = tab.view ? tab.view.scrollTop : null;
+      show(tab, tab.doc, null, oldScroll);
+      tab.readStale = false;
+    }
+    if (mode === "edit" && !tab.editView) buildEditView(tab);
+    if (tab === active) {
+      if (tab.view) tab.view.hidden = mode === "edit";
+      if (tab.editView) tab.editView.hidden = mode !== "edit";
+      renderTabs();
+      renderSidebar();
+      updateStatus();
+      if (mode === "edit") {
+        updateCursorStatus(tab);
+        if (tab.editor) tab.editor.input.focus();
+      } else {
+        updateProgress();
+      }
+    }
+  }
+
+  function toggleEditMode() {
+    if (active) setMode(active, active.mode === "edit" ? "read" : "edit");
+  }
+
+  function askUnsavedClose(tabs, win) {
+    pendingCloseTabs = tabs.slice();
+    pendingWindow = win || null;
+    $("confirm-text").textContent =
+      tabs.length === 1
+        ? "«" + tabs[0].doc.name + "» tiene cambios sin guardar."
+        : "Hay cambios sin guardar en " + tabs.length + " documentos.";
+    $("confirm-backdrop").hidden = false;
+    $("confirm-save").focus();
+  }
+
+  function closeConfirm() {
+    pendingCloseTabs = [];
+    pendingWindow = null;
+    $("confirm-backdrop").hidden = true;
+  }
+
+  function registerCloseGuard() {
+    var api = window.__TAURI__ && window.__TAURI__.window;
+    if (!api || !api.getCurrentWindow) return;
+    var win = api.getCurrentWindow();
+    win.onCloseRequested(function (event) {
+      var dirty = tabs.filter(function (tab) { return tab.dirty; });
+      if (!dirty.length) return;
+      event.preventDefault();
+      askUnsavedClose(dirty, win);
+    }).catch(function () {});
+  }
+
   /* ===== Pestanas e historial ============================================ */
 
   function load(path, record) {
@@ -1165,7 +1601,24 @@
 
   function openInNewTab(path, fragment) {
     return load(path).then(function (doc) {
-      var tab = { id: nextTabId++, entries: [{ path: doc.path, scroll: 0 }], index: 0, doc: null, view: null };
+      var tab = {
+        id: nextTabId++,
+        entries: [{ path: doc.path, scroll: 0 }],
+        index: 0,
+        doc: null,
+        view: null,
+        mode: "read",
+        source: "",
+        savedSource: "",
+        dirty: false,
+        editView: null,
+        editor: null,
+        conflictDoc: null,
+        previewSeq: 0,
+        previewTimer: null,
+        saving: false,
+        readStale: false
+      };
       tabs.push(tab);
       show(tab, doc, fragment, fragment ? 0 : null);
       activate(tab);
@@ -1175,6 +1628,10 @@
 
   /* Abre otro documento en la misma pestana, sumandolo al historial. */
   function navigate(tab, path, fragment) {
+    if (tab && tab.dirty) {
+      toast("Hay cambios sin guardar: guarda o descarta antes de cambiar de documento");
+      return Promise.resolve();
+    }
     return load(path).then(function (doc) {
       tab.entries[tab.index].scroll = tab.view ? tab.view.scrollTop : 0;
       tab.entries = tab.entries.slice(0, tab.index + 1);
@@ -1189,6 +1646,10 @@
   function go(delta) {
     var tab = active;
     if (!tab) return;
+    if (tab.dirty) {
+      toast("Hay cambios sin guardar: guarda o descarta antes de cambiar de documento");
+      return;
+    }
     var index = tab.index + delta;
     if (index < 0 || index >= tab.entries.length) return;
     tab.entries[tab.index].scroll = tab.view.scrollTop;
@@ -1205,13 +1666,28 @@
    * scroll: posicion en px; null retoma donde habia quedado la lectura. */
   function show(tab, doc, fragment, scroll) {
     var changedDoc = !tab.doc || tab.doc.path !== doc.path;
-    if (changedDoc) tab.remoteAllowed = false;
+    if (changedDoc) {
+      tab.remoteAllowed = false;
+      tab.source = doc.source || "";
+      tab.savedSource = tab.source;
+      tab.dirty = false;
+      tab.conflictDoc = null;
+      tab.mode = "read";
+      tab.readStale = false;
+      clearTimeout(tab.previewTimer);
+      tab.previewSeq++;
+      if (tab.editView) {
+        tab.editView.remove();
+        tab.editView = null;
+        tab.editor = null;
+      }
+    }
     tab.doc = doc;
     var view = buildView(tab);
     if (tab.view) tab.view.replaceWith(view);
     else canvas.insertBefore(view, $("toast"));
     tab.view = view;
-    view.hidden = tab !== active;
+    view.hidden = tab !== active || tab.mode === "edit";
 
     /* Formulas y diagramas cambian la altura al dibujarse: la posicion se
      * vuelve a aplicar cuando terminan, salvo que el usuario ya se haya movido. */
@@ -1239,6 +1715,19 @@
     return load(tab.doc.path, false).then(
       function (doc) {
         tab.missing = false;
+        if (tab.mode === "edit" || tab.dirty) {
+          handleExternalChange(tab, doc);
+          return;
+        }
+        tab.source = doc.source || "";
+        tab.savedSource = tab.source;
+        tab.dirty = false;
+        tab.readStale = false;
+        if (tab.editView) {
+          tab.editView.remove();
+          tab.editView = null;
+          tab.editor = null;
+        }
         show(tab, doc, null, scroll);
         if (tab === active) {
           if (search.open) syncSearchToActive();
@@ -1271,20 +1760,33 @@
     var changed = active !== tab;
     active = tab;
     tabs.forEach(function (t) {
-      if (t.view) t.view.hidden = t !== tab;
+      if (t.view) t.view.hidden = t !== tab || t.mode === "edit";
+      if (t.editView) t.editView.hidden = t !== tab || t.mode !== "edit";
     });
     renderTabs();
     renderSidebar();
     updateStatus();
     updateProgress();
+    if (tab && tab.mode === "edit") updateCursorStatus(tab);
     if (search.open) syncSearchToActive();
     if (changed) tabsChanged();
   }
 
   function closeTab(tab) {
+    if (tab.dirty) {
+      askUnsavedClose([tab], null);
+      return;
+    }
+    closeTabNow(tab);
+  }
+
+  function closeTabNow(tab) {
     var index = tabs.indexOf(tab);
     if (index < 0) return;
+    clearTimeout(tab.previewTimer);
+    tab.previewSeq++;
     if (tab.view) tab.view.remove();
+    if (tab.editView) tab.editView.remove();
     tabs.splice(index, 1);
     if (active === tab) {
       active = tabs[Math.min(index, tabs.length - 1)] || null;
@@ -1318,6 +1820,11 @@
       node.title = tab.doc.path;
       node.appendChild(icon("file"));
       node.appendChild(el("span", "tab-name", tab.doc.name));
+      if (tab.dirty) {
+        var dot = el("span", "tab-dirty");
+        dot.title = "Sin guardar";
+        node.appendChild(dot);
+      }
       var close = el("button", "tab-close");
       close.title = "Cerrar (Ctrl+W)";
       close.appendChild(icon("x"));
@@ -1340,7 +1847,12 @@
     var tab = active;
     $("btn-back").disabled = !tab || tab.index === 0;
     $("btn-forward").disabled = !tab || tab.index >= tab.entries.length - 1;
+    var editing = !!(tab && tab.mode === "edit");
+    $("mode-read").classList.toggle("is-on", !editing);
+    $("mode-edit").classList.toggle("is-on", editing);
+    $("mode-edit").disabled = !tab;
     app.classList.toggle("has-doc", !!tab);
+    app.classList.toggle("is-editing", editing);
     $("home").hidden = !!tab;
     if (!tab) renderRecents();
     updatePdfButton();
@@ -1516,6 +2028,7 @@
       $("read-card").hidden = true;
       return;
     }
+    if (tab.mode === "edit") return;
     var ratio = scrollRatio(tab);
     var pct = Math.round(ratio * 100);
     $("progress-line").style.width = pct + "%";
@@ -1538,7 +2051,11 @@
 
   function updateStatus() {
     var tab = active;
-    $("st-live").hidden = !tab || !liveReload;
+    var editing = !!tab && tab.mode === "edit";
+    $("st-edit").hidden = !editing;
+    $("st-live").hidden = !tab || !liveReload || editing;
+    $("st-cursor").hidden = !editing;
+    $("st-save").hidden = !editing;
     if (!tab) {
       $("st-doc").textContent = "Sin documento abierto";
       $("st-doc").title = "";
@@ -1550,6 +2067,7 @@
     $("st-words").textContent = fmt(r.words) + (r.words === 1 ? " palabra" : " palabras");
     $("st-minutes").textContent = Math.max(1, r.reading_minutes) + " min de lectura";
     $("st-format").textContent = "Markdown · " + (tab.doc.utf8 ? "UTF-8" : "UTF-8 con errores");
+    if (editing) $("st-save").textContent = tab.dirty ? "Sin guardar · Ctrl S" : "Guardado · Ctrl S";
   }
 
   /* ===== Abrir ============================================================ */
@@ -1602,7 +2120,7 @@
   /* ===== Exportar a PDF ================================================== */
 
   function updatePdfButton() {
-    $("btn-pdf").disabled = !active || exporting;
+    $("btn-pdf").disabled = !active || exporting || active.mode === "edit";
   }
 
   function pdfDefaultPath(mdPath) {
@@ -1634,7 +2152,7 @@
   }
 
   function exportPdf() {
-    if (!active || !active.view || exporting) return;
+    if (!active || !active.view || active.mode === "edit" || exporting) return;
     exporting = true;
     updatePdfButton();
     var tab = active;
@@ -1695,6 +2213,13 @@
     var key = event.key;
     var lower = key.toLowerCase();
 
+    if (!$("confirm-backdrop").hidden) {
+      if (key === "Escape") {
+        closeConfirm();
+        event.preventDefault();
+      }
+      return;
+    }
     if (palette.open) {
       if (key === "Escape") {
         closePalette();
@@ -1743,6 +2268,8 @@
     else if (lower === "w") runCommand("close-tab");
     else if (lower === "f") runCommand("search-doc");
     else if (lower === "p") runCommand("export-pdf");
+    else if (lower === "e") runCommand("toggle-mode");
+    else if (lower === "s") runCommand("save-document");
     else if (key === "+" || key === "=") runCommand("zoom-in");
     else if (key === "-") runCommand("zoom-out");
     else if (key === "0") runCommand("zoom-reset");
@@ -1765,6 +2292,27 @@
   $("btn-open").addEventListener("click", function () { runCommand("open-file"); });
   $("btn-pdf").addEventListener("click", function () { runCommand("export-pdf"); });
   $("pdf-open").addEventListener("click", openExportedPdf);
+  $("mode-read").addEventListener("click", function () { if (active && active.mode === "edit") setMode(active, "read"); });
+  $("mode-edit").addEventListener("click", function () { if (active) setMode(active, "edit"); });
+  $("confirm-cancel").addEventListener("click", closeConfirm);
+  $("confirm-discard").addEventListener("click", function () {
+    var tabsToClose = pendingCloseTabs.slice();
+    var win = pendingWindow;
+    closeConfirm();
+    if (win) win.destroy().catch(fail);
+    else tabsToClose.forEach(closeTabNow);
+  });
+  $("confirm-save").addEventListener("click", function () {
+    var tabsToSave = pendingCloseTabs.slice();
+    var win = pendingWindow;
+    closeConfirm();
+    if (!tabsToSave.length) return;
+    Promise.all(tabsToSave.map(function (tab) { return saveTab(tab); })).then(function (results) {
+      if (!results.every(Boolean)) return;
+      if (win) win.destroy().catch(fail);
+      else tabsToSave.forEach(closeTabNow);
+    });
+  });
   $("home-open").addEventListener("click", function () { runCommand("open-file"); });
   $("home-folder").addEventListener("click", function () { runCommand("open-folder"); });
   $("home-search").addEventListener("click", openPalette);
@@ -1846,6 +2394,7 @@
   });
 
   renderTabs();
+  registerCloseGuard();
   invoke("highlight_css").then(function (css) {
     $("hl-css").textContent = css;
   });

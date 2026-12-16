@@ -169,13 +169,16 @@
     </main>
 
     <footer class="statusbar">
+      <span class="status-item editing" id="st-edit" hidden>Editando</span>
       <span class="status-item live" id="st-live" title="Se actualiza al guardar el archivo en otro editor" hidden>En vivo</span>
       <span class="status-item mono" id="st-doc">Sin documento abierto</span>
       <span class="spacer"></span>
-      <span class="status-item doc-only" id="st-section"></span>
+      <span class="status-item doc-only st-cursor" id="st-cursor" hidden></span>
+      <span class="status-item doc-only st-read-only" id="st-section"></span>
       <span class="status-item doc-only" id="st-words"></span>
-      <span class="status-item doc-only" id="st-minutes"></span>
-      <span class="status-item doc-only" id="st-progress"></span>
+      <span class="status-item doc-only st-read-only" id="st-minutes"></span>
+      <span class="status-item doc-only st-read-only" id="st-progress"></span>
+      <span class="status-item doc-only st-save" id="st-save" hidden></span>
       <span class="status-item" id="st-zoom">100%</span>
       <span class="status-item doc-only" id="st-format"></span>
       <span class="status-item" id="st-theme">Oscuro</span>
@@ -193,6 +196,18 @@
       <div class="palette-foot">
         <span>↑↓ navegar · ↵ abrir · Ctrl ↵ en pestaña nueva</span>
         <span class="palette-foot-right"><b>#</b> encabezados &nbsp; <b>@</b> archivos &nbsp; <b>&gt;</b> comandos</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="confirm-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+      <h2 id="confirm-title">Cambios sin guardar</h2>
+      <p id="confirm-text"></p>
+      <div class="modal-actions">
+        <button class="modal-btn" id="confirm-cancel">Cancelar</button>
+        <button class="modal-btn" id="confirm-discard">Cerrar sin guardar</button>
+        <button class="modal-btn is-primary" id="confirm-save">Guardar y cerrar</button>
       </div>
     </div>
   </div>
