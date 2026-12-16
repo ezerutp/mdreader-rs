@@ -28,6 +28,10 @@ pub struct Prefs {
     pub zoom: f64,
     pub full_width: bool,
     pub sidebar: bool,
+    /// Fraccion del ancho que ocupa la fuente en la vista dividida de edicion.
+    pub edit_split: f64,
+    /// Ancho del panel lateral en pixeles.
+    pub sidebar_width: f64,
 }
 
 impl Default for Prefs {
@@ -37,6 +41,8 @@ impl Default for Prefs {
             zoom: 1.0,
             full_width: false,
             sidebar: true,
+            edit_split: 0.5,
+            sidebar_width: 272.0,
         }
     }
 }
@@ -133,6 +139,12 @@ impl State {
         }
         if !(0.5..=2.5).contains(&self.prefs.zoom) {
             self.prefs.zoom = 1.0;
+        }
+        if !(0.25..=0.75).contains(&self.prefs.edit_split) {
+            self.prefs.edit_split = 0.5;
+        }
+        if !(200.0..=480.0).contains(&self.prefs.sidebar_width) {
+            self.prefs.sidebar_width = 272.0;
         }
         for doc in self.documents.values_mut() {
             doc.progress = doc.progress.clamp(0.0, 1.0);
@@ -260,13 +272,15 @@ mod tests {
         let file = dir.join("state.json");
         fs::write(
             &file,
-            r#"{"prefs":{"theme":"rosa","zoom":40},"session":{"tabs":[],"active":3},
+            r#"{"prefs":{"theme":"rosa","zoom":40,"edit_split":9,"sidebar_width":10},"session":{"tabs":[],"active":3},
             "documents":{"/a.md":{"progress":7,"opened":1}}}"#,
         )
         .unwrap();
         let state = State::load(&file);
         assert_eq!(state.prefs.theme, "system");
         assert_eq!(state.prefs.zoom, 1.0);
+        assert_eq!(state.prefs.edit_split, 0.5);
+        assert_eq!(state.prefs.sidebar_width, 272.0);
         assert_eq!(state.session.active, 0);
         assert_eq!(state.progress(Path::new("/a.md")), 1.0);
         fs::remove_dir_all(dir).ok();
