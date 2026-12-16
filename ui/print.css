@@ -59,6 +59,7 @@
   .doc-wrap { padding: 0; }
 
   .paper {
+    width: auto;
     max-width: none;
     margin: 0;
     padding: 0;
@@ -68,6 +69,7 @@
     color: var(--ink-body);
     font-size: 10.5pt;
     line-height: 1.55;
+    overflow: visible;
   }
 
   .paper h1, .paper h2, .paper h3,

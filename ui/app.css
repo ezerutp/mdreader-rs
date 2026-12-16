@@ -30,6 +30,7 @@ html, body {
   font: 13px/1.4 var(--font-ui);
   -webkit-font-smoothing: antialiased;
   /* La interfaz no es texto para seleccionar; el documento si (lo reactiva). */
+  -webkit-user-select: none;
   user-select: none;
   overflow: hidden;
 }
@@ -75,8 +76,10 @@ kbd {
 
 .app {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: var(--topbar-h) 1fr var(--statusbar-h);
   height: 100%;
+  min-width: 0;
 }
 
 /* ===== Barra superior ==================================================== */
@@ -85,6 +88,7 @@ kbd {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   padding: 0 10px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-app);
@@ -123,8 +127,11 @@ kbd {
   align-items: center;
   gap: 2px;
   min-width: 0;
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
 }
+.tab-list::-webkit-scrollbar { display: none; }
 
 .tab {
   display: flex;
@@ -138,7 +145,7 @@ kbd {
   border-radius: var(--radius);
   color: var(--ink-soft);
   white-space: nowrap;
-  flex: 0 1 auto;
+  flex: 0 0 auto;
 }
 .tab:hover { background: var(--bg-hover); color: var(--ink); }
 .tab.is-active {
@@ -177,6 +184,8 @@ kbd {
   align-items: center;
   gap: 8px;
   width: 320px;
+  min-width: 0;
+  flex: 0 1 320px;
   height: 30px;
   padding: 0 6px 0 10px;
   border-radius: 8px;
@@ -389,7 +398,8 @@ kbd {
   overflow-x: hidden;
   scroll-behavior: auto;
   overscroll-behavior: contain;
-  user-select: text;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 /* ===== Modo edicion ===================================================== */
@@ -482,6 +492,7 @@ kbd {
   background: transparent;
   color: transparent;
   caret-color: var(--ink);
+  -webkit-user-select: text;
   user-select: text;
   scroll-behavior: auto;
   overscroll-behavior: contain;
@@ -502,7 +513,8 @@ kbd {
   min-width: 0;
   overflow: hidden;
   background: var(--bg-canvas);
-  user-select: text;
+  -webkit-user-select: none;
+  user-select: none;
 }
 .edit-preview-scroll {
   height: 100%;
@@ -512,6 +524,7 @@ kbd {
   overscroll-behavior: contain;
 }
 .edit-preview-scroll .paper {
+  width: auto;
   max-width: none;
   margin: 0;
   padding: 32px 28px 40px;
@@ -638,6 +651,7 @@ kbd {
   background: transparent;
   color: var(--ink);
   font: 13px/1.4 var(--font-ui);
+  -webkit-user-select: text;
   user-select: text;
 }
 .search-bar input::placeholder { color: var(--ink-faint); }
@@ -709,6 +723,7 @@ kbd {
   background: transparent;
   color: var(--ink);
   font: 14px/1.4 var(--font-ui);
+  -webkit-user-select: text;
   user-select: text;
 }
 .palette-head input::placeholder { color: var(--ink-soft); }
