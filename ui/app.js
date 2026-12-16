@@ -2137,14 +2137,13 @@
     var parts = dir.split("/");
     $("folder-name").textContent = (parts[parts.length - 1] || "/") + "/";
     var cached = folderCache[dir];
-    if (cached) {
-      drawFolder(cached);
-      return;
-    }
+    if (cached) drawFolder(cached);
     invoke("list_folder", { dir: dir }).then(function (entries) {
       folderCache[dir] = entries;
       if (active && active.doc.dir === dir) drawFolder(entries);
-    }, fail);
+    }, function () {
+      if (!cached) section.hidden = true;
+    });
   }
 
   function drawFolder(entries) {
@@ -2605,6 +2604,9 @@
   listen("folder-changed", function (event) {
     delete folderCache[event.payload];
     if (active && active.doc.dir === event.payload) renderFolder();
+  });
+  window.addEventListener("focus", function () {
+    if (active) renderFolder();
   });
   /* Otro `mdreader archivo.md` mientras esta ventana esta abierta. */
   listen("open-paths", function (event) {

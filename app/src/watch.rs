@@ -72,6 +72,10 @@ impl Watcher {
     fn is_watched(&self, path: &Path) -> bool {
         self.inner.lock().map(|i| i.docs.contains(path)).unwrap_or(false)
     }
+
+    fn is_watched_dir(&self, path: &Path) -> bool {
+        self.inner.lock().map(|i| i.dirs.contains(path)).unwrap_or(false)
+    }
 }
 
 fn dispatch(rx: Receiver<Event>, app: AppHandle) {
@@ -97,12 +101,18 @@ fn dispatch(rx: Receiver<Event>, app: AppHandle) {
             }
             let structural = matches!(event.kind, EventKind::Create(_) | EventKind::Remove(_) | EventKind::Modify(notify::event::ModifyKind::Name(_)));
             for path in event.paths {
-                if structural && is_markdown(&path) {
-                    if let Some(dir) = path.parent() {
+                let watched = watcher.is_watched(&path);
+                if let Some(dir) = path.parent() {
+                    /* Cualquier archivo nuevo o renombrado en la carpeta abierta
+                     * la refresca, aunque el editor lo haya guardado por partes. */
+                    if watcher.is_watched_dir(dir) && (structural || !watched) {
+                        folders.insert(dir.to_path_buf());
+                    }
+                    if structural && is_markdown(&path) {
                         folders.insert(dir.to_path_buf());
                     }
                 }
-                if watcher.is_watched(&path) {
+                if watched {
                     changed.insert(path);
                 }
             }
