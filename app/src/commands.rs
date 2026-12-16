@@ -33,15 +33,13 @@ pub struct Document {
     pub utf8: bool,
     /// Donde habia quedado la lectura, de 0 a 1.
     pub progress: f64,
+    /// Texto original, para el modo edicion.
+    pub source: String,
     pub render: RenderResult,
 }
 
-/// Lee y renderiza un documento. Con `record` cuenta como abierto (recientes);
-/// la recarga en vivo no lo pide.
-#[tauri::command]
-pub fn open_document(store: State<'_, Arc<Store>>, path: String, record: Option<bool>) -> Result<Document, String> {
-    let path = fs::canonicalize(&path).map_err(|e| format!("No se pudo abrir {path}: {e}"))?;
-    let meta = fs::metadata(&path).map_err(|e| e.to_string())?;
+fn load_document(store: &Store, path: &Path, record: bool) -> Result<Document, String> {
+    let meta = fs::metadata(path).map_err(|e| e.to_string())?;
     if !meta.is_file() {
         return Err(format!("{} no es un archivo", path.display()));
     }
@@ -49,7 +47,7 @@ pub fn open_document(store: State<'_, Arc<Store>>, path: String, record: Option<
         return Err(format!("{} pesa demasiado para abrirlo como documento", path.display()));
     }
 
-    let bytes = fs::read(&path).map_err(|e| e.to_string())?;
+    let bytes = fs::read(path).map_err(|e| e.to_string())?;
     let (text, utf8) = match String::from_utf8(bytes) {
         Ok(text) => (text, true),
         Err(err) => (String::from_utf8_lossy(err.as_bytes()).into_owned(), false),
@@ -59,8 +57,43 @@ pub fn open_document(store: State<'_, Arc<Store>>, path: String, record: Option<
     let dir = path.parent().unwrap_or(Path::new("/")).to_path_buf();
     let render = render_with(text, Some(&dir));
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let progress = if record.unwrap_or(true) { store::record_open(&store, &path) } else { store.read(|s| s.progress(&path)) };
-    Ok(Document { path, name, dir, utf8, progress, render })
+    let progress = if record { store::record_open(store, path) } else { store.read(|s| s.progress(path)) };
+    Ok(Document {
+        path: path.to_path_buf(),
+        name,
+        dir,
+        utf8,
+        progress,
+        source: text.to_string(),
+        render,
+    })
+}
+
+/// Lee y renderiza un documento. Con `record` cuenta como abierto (recientes);
+/// la recarga en vivo no lo pide.
+#[tauri::command]
+pub fn open_document(store: State<'_, Arc<Store>>, path: String, record: Option<bool>) -> Result<Document, String> {
+    let path = fs::canonicalize(&path).map_err(|e| format!("No se pudo abrir {path}: {e}"))?;
+    load_document(&store, &path, record.unwrap_or(true))
+}
+
+/// Guarda el texto editado y devuelve el documento ya renderizado.
+#[tauri::command]
+pub fn save_document(store: State<'_, Arc<Store>>, path: String, content: String) -> Result<Document, String> {
+    let path = fs::canonicalize(&path).map_err(|e| format!("No se pudo guardar {path}: {e}"))?;
+    let meta = fs::metadata(&path).map_err(|e| e.to_string())?;
+    if !meta.is_file() {
+        return Err(format!("{} no es un archivo", path.display()));
+    }
+    fs::write(&path, content.as_bytes()).map_err(|e| format!("No se pudo guardar {}: {e}", path.display()))?;
+    load_document(&store, &path, false)
+}
+
+/// Renderiza un texto que todavia no se guardo, para la vista previa del editor.
+#[tauri::command]
+pub fn render_source(path: String, source: String) -> RenderResult {
+    let dir = Path::new(&path).parent().map(Path::to_path_buf);
+    render_with(&source, dir.as_deref())
 }
 
 /// Archivos pasados por linea de comandos, ya resueltos contra el directorio actual.
