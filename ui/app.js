@@ -39,6 +39,7 @@
   var prefs = { theme: "system", zoom: 1, full_width: false, sidebar: true };
   var recents = [];
   var search = { open: false, query: "", caseSensitive: false, hits: [], index: 0, view: null };
+  var palette = { open: false, items: [], selected: 0, query: "" };
   var liveReload = false;
 
   function savePrefs() {
@@ -771,6 +772,368 @@
     runSearch($("search-input").value);
   }
 
+  /* ===== Paleta de comandos ============================================== */
+
+  function nextThemeValue() {
+    return THEME_ORDER[(THEME_ORDER.indexOf(themePreference()) + 1) % THEME_ORDER.length];
+  }
+
+  function nextThemeName() {
+    var next = nextThemeValue();
+    if (next === "dark") return "Cambiar a tema oscuro";
+    if (next === "light") return "Cambiar a tema claro";
+    return "Cambiar al tema del sistema";
+  }
+
+  function nextThemeIcon() {
+    var next = nextThemeValue();
+    if (next === "dark") return "moon";
+    if (next === "light") return "sun";
+    return "sliders";
+  }
+
+  /* Todo lo que hacen un boton o un atajo vive aca, y la paleta, los botones
+   * y los atajos llaman al mismo comando por id. */
+  var commands = [
+    { id: "open-file", name: "Abrir archivo…", shortcut: "Ctrl O", icon: "file", frequent: true, run: pickAndOpen },
+    { id: "open-folder", name: "Abrir carpeta…", shortcut: "Ctrl Shift O", icon: "folder", frequent: true, run: pickFolderAndOpen },
+    { id: "search-doc", name: "Buscar en el documento", shortcut: "Ctrl F", icon: "search", frequent: true, when: function () { return !!active; }, run: openSearch },
+    { id: "theme", name: nextThemeName, shortcut: "Ctrl Shift T", icon: nextThemeIcon, frequent: true, run: cycleTheme },
+    { id: "sidebar", name: "Mostrar u ocultar el índice", shortcut: "Ctrl B", icon: "panel", frequent: true, run: toggleSidebar },
+    { id: "width", name: "Ancho completo", shortcut: "Ctrl Shift W", icon: "width", frequent: true, run: toggleWidth },
+    { id: "zoom-in", name: "Acercar", shortcut: "Ctrl +", icon: "plus", run: function () { setZoom(zoom() + 0.1); } },
+    { id: "zoom-out", name: "Alejar", shortcut: "Ctrl -", icon: "minus", run: function () { setZoom(zoom() - 0.1); } },
+    { id: "zoom-reset", name: "Zoom al 100%", shortcut: "Ctrl 0", icon: "reset", run: function () { setZoom(1); } },
+    { id: "back", name: "Atrás", shortcut: "Alt ←", icon: "back", when: function () { return !!active && active.index > 0; }, run: function () { go(-1); } },
+    { id: "forward", name: "Adelante", shortcut: "Alt →", icon: "forward", when: function () { return !!active && active.index < active.entries.length - 1; }, run: function () { go(1); } },
+    { id: "close-tab", name: "Cerrar pestaña", shortcut: "Ctrl W", icon: "x", when: function () { return !!active; }, run: function () { if (active) closeTab(active); } },
+    { id: "next-tab", name: "Pestaña siguiente", shortcut: "Ctrl Tab", icon: "forward", when: function () { return tabs.length > 1; }, run: function () { cycleTab(1); } },
+    { id: "prev-tab", name: "Pestaña anterior", shortcut: "Ctrl Shift Tab", icon: "back", when: function () { return tabs.length > 1; }, run: function () { cycleTab(-1); } },
+    { id: "clear-recents", name: "Limpiar lista de recientes", icon: "x", when: function () { return !active && recents.length > 0; }, run: clearRecents }
+  ];
+
+  function commandName(cmd) {
+    return typeof cmd.name === "function" ? cmd.name() : cmd.name;
+  }
+
+  function commandIcon(cmd) {
+    return typeof cmd.icon === "function" ? cmd.icon() : cmd.icon;
+  }
+
+  function runCommand(id) {
+    for (var i = 0; i < commands.length; i++) {
+      if (commands[i].id !== id) continue;
+      var cmd = commands[i];
+      if (cmd.when && !cmd.when()) return false;
+      cmd.run();
+      return true;
+    }
+    return false;
+  }
+
+  function fuzzyScore(text, query) {
+    var hay = foldText(String(text), false).text;
+    var needle = foldText(query, false).text;
+    if (!needle) return 0;
+    var direct = hay.indexOf(needle);
+    if (direct >= 0) {
+      return 1000 - direct * 4 - Math.max(0, hay.length - needle.length) * 0.5 + (direct === 0 ? 120 : 0);
+    }
+    var ti = 0;
+    var qi = 0;
+    var score = 0;
+    var last = -2;
+    var streak = 0;
+    while (ti < hay.length && qi < needle.length) {
+      if (hay[ti] === needle[qi]) {
+        var bonus = 1;
+        if (last === ti - 1) {
+          streak++;
+          bonus += streak * 4;
+        } else {
+          streak = 0;
+        }
+        if (ti === 0 || /[\s/._-]/.test(hay[ti - 1])) bonus += 8;
+        score += bonus;
+        last = ti;
+        qi++;
+      }
+      ti++;
+    }
+    if (qi < needle.length) return -1;
+    return score - hay.length * 0.05;
+  }
+
+  function dirOfPath(path) {
+    var slash = path.lastIndexOf("/");
+    return slash > 0 ? path.slice(0, slash) : "/";
+  }
+
+  function flattenFolderFiles(entries, out) {
+    (entries || []).forEach(function (entry) {
+      if (entry.is_dir) flattenFolderFiles(entry.children, out);
+      else out.push(entry);
+    });
+  }
+
+  function allPaletteFiles() {
+    var files = [];
+    var seen = {};
+    function add(path) {
+      if (!path || seen[path]) return;
+      seen[path] = true;
+      var parts = path.split("/");
+      files.push({ path: path, name: parts[parts.length - 1] || path, dir: dirOfPath(path) });
+    }
+    recents.forEach(function (recent) {
+      if (recent.exists) add(recent.path);
+    });
+    if (active) {
+      var entries = [];
+      flattenFolderFiles(folderCache[active.doc.dir] || [], entries);
+      entries.forEach(function (entry) { add(entry.path); });
+    }
+    return files;
+  }
+
+  function filePaletteItem(file, group) {
+    return {
+      kind: "file",
+      group: group,
+      icon: "file",
+      label: file.name,
+      sub: shortenHome(file.dir),
+      path: file.path
+    };
+  }
+
+  function headingPaletteItem(heading, group) {
+    return {
+      kind: "heading",
+      group: group,
+      label: heading.text,
+      level: heading.level,
+      anchor: heading.anchor
+    };
+  }
+
+  function commandPaletteItem(cmd, group) {
+    return {
+      kind: "command",
+      group: group,
+      icon: commandIcon(cmd),
+      label: commandName(cmd),
+      shortcut: cmd.shortcut,
+      id: cmd.id
+    };
+  }
+
+  function buildPaletteItems() {
+    var raw = $("palette-input").value;
+    palette.query = raw;
+    var filter = null;
+    var needle = raw.trim();
+    if (raw.charAt(0) === "#") {
+      filter = "headings";
+      needle = raw.slice(1).trim();
+    } else if (raw.charAt(0) === "@") {
+      filter = "files";
+      needle = raw.slice(1).trim();
+    } else if (raw.charAt(0) === ">") {
+      filter = "commands";
+      needle = raw.slice(1).trim();
+    }
+    var items = [];
+    var headings = active ? active.doc.render.headings : [];
+    var files = allPaletteFiles();
+    var available = commands.filter(function (cmd) {
+      return !cmd.when || cmd.when();
+    });
+
+    if (!needle) {
+      if (filter === "headings") {
+        headings.forEach(function (h) { items.push(headingPaletteItem(h, "EN ESTE DOCUMENTO")); });
+      } else if (filter === "files") {
+        files.forEach(function (f) { items.push(filePaletteItem(f, "ARCHIVOS")); });
+      } else if (filter === "commands") {
+        available.forEach(function (c) { items.push(commandPaletteItem(c, "COMANDOS")); });
+      } else {
+        recents.filter(function (r) { return r.exists; }).slice(0, 3).forEach(function (r) {
+          items.push(filePaletteItem({ path: r.path, name: r.name, dir: r.dir }, "RECIENTES"));
+        });
+        headings.slice(0, 4).forEach(function (h) { items.push(headingPaletteItem(h, "EN ESTE DOCUMENTO")); });
+        available.filter(function (c) { return c.frequent; }).forEach(function (c) {
+          items.push(commandPaletteItem(c, "COMANDOS"));
+        });
+      }
+      return items;
+    }
+
+    function matched(list, textOf, limit) {
+      var scored = [];
+      list.forEach(function (entry, order) {
+        var score = fuzzyScore(textOf(entry), needle);
+        if (score >= 0) scored.push({ entry: entry, score: score, order: order });
+      });
+      scored.sort(function (a, b) { return b.score - a.score || a.order - b.order; });
+      return scored.slice(0, limit).map(function (s) { return s.entry; });
+    }
+
+    if (!filter || filter === "files") {
+      matched(files, function (f) { return f.name + " " + f.dir; }, 12).forEach(function (f) {
+        items.push(filePaletteItem(f, "ARCHIVOS"));
+      });
+    }
+    if (!filter || filter === "headings") {
+      matched(headings, function (h) { return h.text; }, 8).forEach(function (h) {
+        items.push(headingPaletteItem(h, "EN ESTE DOCUMENTO"));
+      });
+    }
+    if (!filter || filter === "commands") {
+      matched(available, commandName, 12).forEach(function (c) {
+        items.push(commandPaletteItem(c, "COMANDOS"));
+      });
+    }
+    return items;
+  }
+
+  function revealPaletteRow(row) {
+    if (!row) return;
+    var box = $("palette-list");
+    var top = row.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    var bottom = top + row.offsetHeight;
+    var margin = 32;
+    if (top < margin) box.scrollTop += top - margin;
+    else if (bottom > box.clientHeight - margin) box.scrollTop += bottom - box.clientHeight + margin;
+  }
+
+  function setPaletteSelected(index, scroll) {
+    var total = palette.items.length;
+    if (!total) return;
+    palette.selected = (index + total) % total;
+    var rows = $("palette-list").querySelectorAll(".palette-item");
+    rows.forEach(function (row, i) {
+      row.classList.toggle("is-selected", i === palette.selected);
+    });
+    if (scroll !== false) revealPaletteRow(rows[palette.selected]);
+  }
+
+  function stepPalette(delta) {
+    if (!palette.items.length) return;
+    setPaletteSelected(palette.selected + delta, true);
+  }
+
+  function renderPalette() {
+    var list = $("palette-list");
+    list.textContent = "";
+    if (!palette.items.length) {
+      list.appendChild(el("p", "palette-empty", palette.query.trim() ? "Sin resultados" : "No hay nada para mostrar"));
+      return;
+    }
+    if (palette.selected >= palette.items.length) palette.selected = palette.items.length - 1;
+    if (palette.selected < 0) palette.selected = 0;
+    var lastGroup = null;
+    palette.items.forEach(function (item, index) {
+      if (item.group && item.group !== lastGroup) {
+        list.appendChild(el("div", "palette-group", item.group));
+        lastGroup = item.group;
+      }
+      var row = el("button", "palette-item" + (index === palette.selected ? " is-selected" : ""));
+      row.type = "button";
+      row.addEventListener("mousedown", function (event) { event.preventDefault(); });
+      row.addEventListener("mousemove", function () {
+        if (palette.selected !== index) setPaletteSelected(index, false);
+      });
+      row.addEventListener("click", function () {
+        palette.selected = index;
+        activatePaletteItem(item, false);
+      });
+      if (item.kind === "heading") {
+        row.appendChild(el("span", "palette-hash", "#"));
+      } else {
+        var ic = icon(item.icon || "file");
+        ic.classList.add("palette-icon");
+        row.appendChild(ic);
+      }
+      var text = el("span", "palette-text");
+      text.appendChild(el("span", "palette-label", item.label));
+      if (item.sub) text.appendChild(el("span", "palette-sub", item.sub));
+      row.appendChild(text);
+      if (item.kind === "heading" && item.level) {
+        row.appendChild(el("span", "palette-meta", "H" + item.level));
+      } else if (item.shortcut) {
+        row.appendChild(el("kbd", "palette-key", item.shortcut));
+      }
+      list.appendChild(row);
+    });
+    revealPaletteRow(list.querySelector(".palette-item.is-selected"));
+  }
+
+  function refreshPalette(resetSelection) {
+    palette.items = buildPaletteItems();
+    if (resetSelection || palette.selected >= palette.items.length) palette.selected = 0;
+    renderPalette();
+  }
+
+  function openPalette() {
+    if (palette.open) {
+      $("palette-input").focus();
+      return;
+    }
+    palette.open = true;
+    palette.selected = 0;
+    $("palette-backdrop").hidden = false;
+    var input = $("palette-input");
+    input.value = "";
+    refreshPalette(true);
+    input.focus();
+    if (active) {
+      var dir = active.doc.dir;
+      if (!folderCache[dir]) {
+        invoke("list_folder", { dir: dir }).then(function (entries) {
+          folderCache[dir] = entries;
+          if (palette.open) refreshPalette(false);
+        }).catch(function () {});
+      }
+    }
+  }
+
+  function closePalette() {
+    if (!palette.open) return;
+    palette.open = false;
+    $("palette-backdrop").hidden = true;
+    $("palette-input").blur();
+  }
+
+  function activatePaletteItem(item, newTab) {
+    closePalette();
+    if (item.kind === "heading") {
+      if (active) scrollToAnchor(active, item.anchor);
+      return;
+    }
+    if (item.kind === "file") {
+      if (newTab) openFileInNewTab(item.path);
+      else openPath(item.path);
+      return;
+    }
+    if (item.kind === "command") runCommand(item.id);
+  }
+
+  function openFileInNewTab(path, fragment) {
+    var existing = findTab(path);
+    if (existing) {
+      activate(existing);
+      if (fragment) scrollToAnchor(existing, fragment);
+      return Promise.resolve();
+    }
+    return openInNewTab(path, fragment);
+  }
+
+  function runSelectedPalette(newTab) {
+    var item = palette.items[palette.selected];
+    if (item) activatePaletteItem(item, newTab);
+  }
+
   /* ===== Pestanas e historial ============================================ */
 
   function load(path, record) {
@@ -1225,45 +1588,62 @@
     return null;
   }
 
-  function paletteSoon() {
-    toast("La paleta de comandos aún no está disponible.");
-  }
-
   /* ===== Atajos ========================================================== */
 
   function onKey(event) {
     var key = event.key;
     var lower = key.toLowerCase();
 
+    if (palette.open) {
+      if (key === "Escape") {
+        closePalette();
+        event.preventDefault();
+      } else if (event.ctrlKey && !event.altKey && lower === "k") {
+        closePalette();
+        event.preventDefault();
+      } else if (key === "ArrowDown") {
+        stepPalette(1);
+        event.preventDefault();
+      } else if (key === "ArrowUp") {
+        stepPalette(-1);
+        event.preventDefault();
+      } else if (key === "Enter") {
+        runSelectedPalette(event.ctrlKey || event.metaKey);
+        event.preventDefault();
+      } else if (key === "Tab") {
+        event.preventDefault();
+      }
+      return;
+    }
     if (key === "Escape" && search.open) {
       closeSearch();
       event.preventDefault();
       return;
     }
     if (event.altKey && !event.ctrlKey) {
-      if (key === "ArrowLeft") go(-1);
-      else if (key === "ArrowRight") go(1);
+      if (key === "ArrowLeft") runCommand("back");
+      else if (key === "ArrowRight") runCommand("forward");
       else return;
       event.preventDefault();
       return;
     }
     if (!event.ctrlKey || event.altKey) return;
 
-    if (key === "Tab") cycleTab(event.shiftKey ? -1 : 1);
-    else if (key === "PageDown") cycleTab(1);
-    else if (key === "PageUp") cycleTab(-1);
-    else if (event.shiftKey && lower === "t") cycleTheme();
-    else if (event.shiftKey && lower === "w") toggleWidth();
-    else if (event.shiftKey && lower === "o") pickFolderAndOpen();
+    if (key === "Tab") runCommand(event.shiftKey ? "prev-tab" : "next-tab");
+    else if (key === "PageDown") runCommand("next-tab");
+    else if (key === "PageUp") runCommand("prev-tab");
+    else if (event.shiftKey && lower === "t") runCommand("theme");
+    else if (event.shiftKey && lower === "w") runCommand("width");
+    else if (event.shiftKey && lower === "o") runCommand("open-folder");
     else if (event.shiftKey) return;
-    else if (lower === "b") toggleSidebar();
-    else if (lower === "o") pickAndOpen();
-    else if (lower === "w") {
-      if (active) closeTab(active);
-    } else if (lower === "f") openSearch();
-    else if (key === "+" || key === "=") setZoom(zoom() + 0.1);
-    else if (key === "-") setZoom(zoom() - 0.1);
-    else if (key === "0") setZoom(1);
+    else if (lower === "k") openPalette();
+    else if (lower === "b") runCommand("sidebar");
+    else if (lower === "o") runCommand("open-file");
+    else if (lower === "w") runCommand("close-tab");
+    else if (lower === "f") runCommand("search-doc");
+    else if (key === "+" || key === "=") runCommand("zoom-in");
+    else if (key === "-") runCommand("zoom-out");
+    else if (key === "0") runCommand("zoom-reset");
     else return;
     event.preventDefault();
   }
@@ -1277,15 +1657,19 @@
 
   /* ===== Arranque ======================================================== */
 
-  $("btn-theme").addEventListener("click", cycleTheme);
-  $("btn-sidebar").addEventListener("click", toggleSidebar);
-  $("btn-width").addEventListener("click", toggleWidth);
-  $("btn-open").addEventListener("click", pickAndOpen);
-  $("home-open").addEventListener("click", pickAndOpen);
-  $("home-folder").addEventListener("click", pickFolderAndOpen);
-  $("home-search").addEventListener("click", paletteSoon);
-  $("btn-palette").addEventListener("click", paletteSoon);
+  $("btn-theme").addEventListener("click", function () { runCommand("theme"); });
+  $("btn-sidebar").addEventListener("click", function () { runCommand("sidebar"); });
+  $("btn-width").addEventListener("click", function () { runCommand("width"); });
+  $("btn-open").addEventListener("click", function () { runCommand("open-file"); });
+  $("home-open").addEventListener("click", function () { runCommand("open-file"); });
+  $("home-folder").addEventListener("click", function () { runCommand("open-folder"); });
+  $("home-search").addEventListener("click", openPalette);
+  $("btn-palette").addEventListener("click", openPalette);
   $("clear-recents").addEventListener("click", clearRecents);
+  $("palette-input").addEventListener("input", function () { refreshPalette(true); });
+  $("palette-backdrop").addEventListener("mousedown", function (event) {
+    if (event.target === $("palette-backdrop")) closePalette();
+  });
   $("search-input").addEventListener("input", function () { runSearch(this.value); });
   $("search-input").addEventListener("keydown", function (event) {
     if (event.key === "Enter") {
@@ -1304,15 +1688,15 @@
   ["search-case", "search-prev", "search-next"].forEach(function (id) {
     $(id).addEventListener("mousedown", function (event) { event.preventDefault(); });
   });
-  $("btn-back").addEventListener("click", function () { go(-1); });
-  $("btn-forward").addEventListener("click", function () { go(1); });
+  $("btn-back").addEventListener("click", function () { runCommand("back"); });
+  $("btn-forward").addEventListener("click", function () { runCommand("forward"); });
   systemDark.addEventListener("change", applyTheme);
   document.addEventListener("keydown", onKey);
   canvas.addEventListener("wheel", onWheel, { passive: false });
   /* El boton lateral del mouse navega como en un navegador. */
   document.addEventListener("mouseup", function (event) {
-    if (event.button === 3) go(-1);
-    else if (event.button === 4) go(1);
+    if (event.button === 3) runCommand("back");
+    else if (event.button === 4) runCommand("forward");
   });
 
   function openAll(paths) {
