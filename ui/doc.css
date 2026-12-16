@@ -21,6 +21,7 @@
 }
 
 .paper {
+  position: relative;
   width: min(100%, var(--paper-width));
   margin: 0 auto;
   padding: 72px 72px 80px;
@@ -47,6 +48,36 @@
   border-radius: 0;
   padding: 48px 64px 80px;
 }
+
+.content-resizer {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  bottom: 0;
+  width: 10px;
+  cursor: col-resize;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.content-resizer-left { left: 0; }
+.content-resizer-right { right: 0; }
+.content-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: transparent;
+  transition: background-color 120ms ease;
+}
+.content-resizer-left::after { left: 2px; }
+.content-resizer-right::after { right: 2px; }
+.content-resizer:hover::after,
+.content-resizer:focus-visible::after,
+.content-resizer.is-dragging::after { background: var(--accent); }
+.content-resizer:focus-visible { outline: none; }
+.app.full-width .content-resizer { display: none; }
 
 .paper > :first-child { margin-top: 0; }
 
