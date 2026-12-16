@@ -140,6 +140,16 @@ pub async fn pick_files(app: AppHandle, start_dir: Option<PathBuf>) -> Vec<PathB
         .collect()
 }
 
+/// Dialogo para elegir una carpeta.
+#[tauri::command]
+pub async fn pick_folder(app: AppHandle, start_dir: Option<PathBuf>) -> Option<PathBuf> {
+    let mut dialog = app.dialog().file().set_title("Abrir carpeta");
+    if let Some(dir) = start_dir.filter(|d| d.is_dir()) {
+        dialog = dialog.set_directory(dir);
+    }
+    dialog.blocking_pick_folder().and_then(|f| f.into_path().ok())
+}
+
 /// Documentos de una carpeta, para el panel lateral.
 #[tauri::command]
 pub async fn list_folder(dir: PathBuf) -> Vec<Entry> {

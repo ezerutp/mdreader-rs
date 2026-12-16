@@ -36,6 +36,7 @@ fn main() {
             commands::open_document,
             commands::initial_paths,
             commands::pick_files,
+            commands::pick_folder,
             commands::list_folder,
             commands::resolve_link,
             commands::open_external,
