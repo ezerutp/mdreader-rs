@@ -75,8 +75,10 @@ kbd {
 
 .app {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: var(--topbar-h) 1fr var(--statusbar-h);
   height: 100%;
+  min-width: 0;
 }
 
 /* ===== Barra superior ==================================================== */
@@ -85,6 +87,7 @@ kbd {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   padding: 0 10px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-app);
@@ -123,8 +126,11 @@ kbd {
   align-items: center;
   gap: 2px;
   min-width: 0;
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
 }
+.tab-list::-webkit-scrollbar { display: none; }
 
 .tab {
   display: flex;
@@ -138,7 +144,7 @@ kbd {
   border-radius: var(--radius);
   color: var(--ink-soft);
   white-space: nowrap;
-  flex: 0 1 auto;
+  flex: 0 0 auto;
 }
 .tab:hover { background: var(--bg-hover); color: var(--ink); }
 .tab.is-active {
@@ -177,6 +183,8 @@ kbd {
   align-items: center;
   gap: 8px;
   width: 320px;
+  min-width: 0;
+  flex: 0 1 320px;
   height: 30px;
   padding: 0 6px 0 10px;
   border-radius: 8px;
