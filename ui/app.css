@@ -167,7 +167,8 @@ kbd {
   color: var(--ink-faint);
   visibility: hidden;
 }
-.tab:hover .tab-close, .tab.is-active .tab-close { visibility: visible; }
+.tab:hover .tab-close, .tab.is-active .tab-close, .tab:focus-within .tab-close { visibility: visible; }
+.tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .tab-close:hover { background: var(--bg-hover); color: var(--ink); }
 .tab-close .icon { width: 12px; height: 12px; color: inherit; }
 
@@ -380,6 +381,7 @@ kbd {
   background: var(--bg-canvas);
   border-right: 1px solid var(--border);
 }
+
 
 .edit-gutter {
   width: 52px;
@@ -654,6 +656,7 @@ kbd {
   user-select: text;
 }
 .palette-head input::placeholder { color: var(--ink-soft); }
+.palette:focus-within { border-color: var(--accent); }
 .palette-list {
   flex: 1 1 auto;
   min-height: 0;
@@ -1121,5 +1124,9 @@ kbd {
 .app.is-editing .st-read-only { display: none !important; }
 
 @media (prefers-reduced-motion: reduce) {
-  * { transition: none !important; }
+  *, *::before, *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
 }

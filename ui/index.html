@@ -39,20 +39,20 @@
 
   <div class="app">
     <header class="topbar">
-      <button class="icon-btn is-on" id="btn-sidebar" title="Mostrar u ocultar el panel (Ctrl+B)">
+      <button class="icon-btn is-on" id="btn-sidebar" title="Mostrar u ocultar el panel (Ctrl+B)" aria-label="Mostrar u ocultar el panel">
         <svg class="icon"><use href="#i-panel"/></svg>
       </button>
-      <button class="icon-btn" id="btn-back" title="Atrás (Alt+←)" disabled>
+      <button class="icon-btn" id="btn-back" title="Atrás (Alt+←)" aria-label="Atrás" disabled>
         <svg class="icon icon-sm"><use href="#i-back"/></svg>
       </button>
-      <button class="icon-btn" id="btn-forward" title="Adelante (Alt+→)" disabled>
+      <button class="icon-btn" id="btn-forward" title="Adelante (Alt+→)" aria-label="Adelante" disabled>
         <svg class="icon icon-sm"><use href="#i-forward"/></svg>
       </button>
       <span class="divider"></span>
 
       <nav class="tabs" id="tabs">
         <div class="tab-list" id="tab-list"></div>
-        <button class="icon-btn icon-btn-sm" id="btn-open" title="Abrir archivo (Ctrl+O)">
+        <button class="icon-btn icon-btn-sm" id="btn-open" title="Abrir archivo (Ctrl+O)" aria-label="Abrir archivo">
           <svg class="icon icon-sm"><use href="#i-plus"/></svg>
         </button>
       </nav>
@@ -72,13 +72,13 @@
       <button class="text-btn" id="btn-pdf" title="Exportar a PDF (Ctrl+P)" disabled>
         <svg class="icon icon-sm"><use href="#i-pdf"/></svg>PDF
       </button>
-      <button class="icon-btn" id="btn-width" title="Ancho completo (Ctrl+Shift+W)">
+      <button class="icon-btn" id="btn-width" title="Ancho completo (Ctrl+Shift+W)" aria-label="Ancho completo">
         <svg class="icon"><use href="#i-width"/></svg>
       </button>
-      <button class="icon-btn" id="btn-theme" title="Cambiar tema (Ctrl+Shift+T)">
+      <button class="icon-btn" id="btn-theme" title="Cambiar tema (Ctrl+Shift+T)" aria-label="Cambiar tema">
         <svg class="icon"><use href="#i-moon"/></svg>
       </button>
-      <button class="icon-btn" id="btn-settings" title="Ajustes">
+      <button class="icon-btn" id="btn-settings" title="Ajustes y comandos" aria-label="Ajustes y comandos">
         <svg class="icon"><use href="#i-sliders"/></svg>
       </button>
     </header>
@@ -107,15 +107,15 @@
           <svg class="icon icon-sm search-icon"><use href="#i-search"/></svg>
           <input id="search-input" type="text" placeholder="Buscar en el documento" spellcheck="false" autocomplete="off" aria-label="Buscar en el documento">
           <span class="search-count" id="search-count">0 de 0</span>
-          <button class="search-case" id="search-case" title="Distinguir mayúsculas">Aa</button>
+          <button class="search-case" id="search-case" title="Distinguir mayúsculas" aria-label="Distinguir mayúsculas" aria-pressed="false">Aa</button>
           <span class="search-sep"></span>
-          <button class="icon-btn icon-btn-sm" id="search-prev" title="Anterior (Shift+Enter)" disabled>
+          <button class="icon-btn icon-btn-sm" id="search-prev" title="Anterior (Shift+Enter)" aria-label="Coincidencia anterior" disabled>
             <svg class="icon icon-sm"><use href="#i-up"/></svg>
           </button>
-          <button class="icon-btn icon-btn-sm" id="search-next" title="Siguiente (Enter)" disabled>
+          <button class="icon-btn icon-btn-sm" id="search-next" title="Siguiente (Enter)" aria-label="Coincidencia siguiente" disabled>
             <svg class="icon icon-sm"><use href="#i-down"/></svg>
           </button>
-          <button class="icon-btn icon-btn-sm" id="search-close" title="Cerrar (Esc)">
+          <button class="icon-btn icon-btn-sm" id="search-close" title="Cerrar (Esc)" aria-label="Cerrar búsqueda">
             <svg class="icon icon-sm"><use href="#i-x"/></svg>
           </button>
         </div>

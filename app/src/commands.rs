@@ -35,6 +35,8 @@ pub struct Document {
     pub progress: f64,
     /// Texto original, para el modo edicion.
     pub source: String,
+    /// Si este documento ya tiene permiso para cargar imagenes remotas.
+    pub remote_allowed: bool,
     pub render: RenderResult,
 }
 
@@ -58,6 +60,7 @@ fn load_document(store: &Store, path: &Path, record: bool) -> Result<Document, S
     let render = render_with(text, Some(&dir));
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let progress = if record { store::record_open(store, path) } else { store.read(|s| s.progress(path)) };
+    let remote_allowed = store.read(|s| s.remote_allowed(path));
     Ok(Document {
         path: path.to_path_buf(),
         name,
@@ -65,21 +68,24 @@ fn load_document(store: &Store, path: &Path, record: bool) -> Result<Document, S
         utf8,
         progress,
         source: text.to_string(),
+        remote_allowed,
         render,
     })
 }
 
 /// Lee y renderiza un documento. Con `record` cuenta como abierto (recientes);
 /// la recarga en vivo no lo pide.
+///
+/// Es async para que un documento grande no bloquee el hilo de la ventana.
 #[tauri::command]
-pub fn open_document(store: State<'_, Arc<Store>>, path: String, record: Option<bool>) -> Result<Document, String> {
+pub async fn open_document(store: State<'_, Arc<Store>>, path: String, record: Option<bool>) -> Result<Document, String> {
     let path = fs::canonicalize(&path).map_err(|e| format!("No se pudo abrir {path}: {e}"))?;
     load_document(&store, &path, record.unwrap_or(true))
 }
 
 /// Guarda el texto editado y devuelve el documento ya renderizado.
 #[tauri::command]
-pub fn save_document(store: State<'_, Arc<Store>>, path: String, content: String) -> Result<Document, String> {
+pub async fn save_document(store: State<'_, Arc<Store>>, path: String, content: String) -> Result<Document, String> {
     let path = fs::canonicalize(&path).map_err(|e| format!("No se pudo guardar {path}: {e}"))?;
     let meta = fs::metadata(&path).map_err(|e| e.to_string())?;
     if !meta.is_file() {
@@ -91,9 +97,15 @@ pub fn save_document(store: State<'_, Arc<Store>>, path: String, content: String
 
 /// Renderiza un texto que todavia no se guardo, para la vista previa del editor.
 #[tauri::command]
-pub fn render_source(path: String, source: String) -> RenderResult {
+pub async fn render_source(path: String, source: String) -> RenderResult {
     let dir = Path::new(&path).parent().map(Path::to_path_buf);
     render_with(&source, dir.as_deref())
+}
+
+/// Recuerda si un documento puede cargar imagenes remotas.
+#[tauri::command]
+pub fn set_remote_allowed(store: State<'_, Arc<Store>>, path: PathBuf, allowed: bool) {
+    store.update(|s| s.set_remote_allowed(&path, allowed));
 }
 
 /// Archivos pasados por linea de comandos, ya resueltos contra el directorio actual.
