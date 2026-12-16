@@ -38,6 +38,7 @@
   var openDirs = {};
   var prefs = { theme: "system", zoom: 1, full_width: false, sidebar: true };
   var recents = [];
+  var search = { open: false, query: "", caseSensitive: false, hits: [], index: 0, view: null };
   var liveReload = false;
 
   function savePrefs() {
@@ -589,6 +590,187 @@
     target.classList.add("is-target");
   }
 
+  /* ===== Busqueda en el documento ======================================== */
+
+  /* Separa cada letra original de su forma sin tildes (y sin mayusculas si
+   * no se distingue), para poder resaltar el rango exacto en el texto. */
+  function foldText(text, caseSensitive) {
+    var out = "";
+    var starts = [];
+    var ends = [];
+    for (var i = 0; i < text.length;) {
+      var cp = text.codePointAt(i);
+      var step = cp > 0xffff ? 2 : 1;
+      var j = i + step;
+      while (j < text.length && /[\u0300-\u036f]/.test(text[j])) j++;
+      var folded = text.slice(i, j).normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      if (!caseSensitive) folded = folded.toLowerCase();
+      for (var k = 0; k < folded.length; k++) {
+        out += folded[k];
+        starts.push(i);
+        ends.push(j);
+      }
+      i = j;
+    }
+    return { text: out, starts: starts, ends: ends };
+  }
+
+  function wrapSearchRanges(node, ranges) {
+    var text = node.nodeValue;
+    var frag = document.createDocumentFragment();
+    var spans = [];
+    var pos = 0;
+    ranges.forEach(function (range) {
+      if (range.start > pos) frag.appendChild(document.createTextNode(text.slice(pos, range.start)));
+      var span = document.createElement("span");
+      span.className = "search-hit";
+      span.textContent = text.slice(range.start, range.end);
+      spans.push(span);
+      frag.appendChild(span);
+      pos = range.end;
+    });
+    if (pos < text.length) frag.appendChild(document.createTextNode(text.slice(pos)));
+    node.parentNode.replaceChild(frag, node);
+    return spans;
+  }
+
+  function collectSearchHits(root, query, caseSensitive) {
+    var needle = foldText(query, caseSensitive).text;
+    if (!needle) return [];
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode: function (node) {
+        if (node.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
+        if (node.nodeType !== Node.ELEMENT_NODE) return NodeFilter.FILTER_SKIP;
+        if (node.matches("script, style, noscript, svg, .code-tools, .remote-notice, .math")) {
+          return NodeFilter.FILTER_REJECT;
+        }
+        return NodeFilter.FILTER_SKIP;
+      }
+    });
+    var nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    var hits = [];
+    nodes.forEach(function (node) {
+      var text = node.nodeValue;
+      if (!text) return;
+      var folded = foldText(text, caseSensitive);
+      var ranges = [];
+      var pos = 0;
+      while (pos <= folded.text.length) {
+        var found = folded.text.indexOf(needle, pos);
+        if (found < 0) break;
+        ranges.push({
+          start: folded.starts[found],
+          end: folded.ends[found + needle.length - 1]
+        });
+        pos = found + needle.length;
+      }
+      if (ranges.length) hits = hits.concat(wrapSearchRanges(node, ranges));
+    });
+    return hits;
+  }
+
+  function clearSearchIn(view) {
+    if (!view) return;
+    var spans = view.querySelectorAll(".search-hit");
+    if (!spans.length) return;
+    var parents = [];
+    spans.forEach(function (span) {
+      var parent = span.parentNode;
+      parent.replaceChild(document.createTextNode(span.textContent), span);
+      if (parents.indexOf(parent) < 0) parents.push(parent);
+    });
+    parents.forEach(function (parent) { parent.normalize(); });
+  }
+
+  function clearSearchHighlights() {
+    if (search.view) clearSearchIn(search.view);
+    search.view = null;
+    search.hits = [];
+    search.index = 0;
+    updateSearchCount();
+  }
+
+  function runSearch(query) {
+    if (!active || !active.view) return;
+    if (search.view && search.view !== active.view) clearSearchIn(search.view);
+    search.view = active.view;
+    clearSearchIn(active.view);
+    search.query = query;
+    search.hits = [];
+    search.index = 0;
+    if (!query) {
+      updateSearchCount();
+      return;
+    }
+    search.hits = collectSearchHits(active.view, query, search.caseSensitive);
+    highlightCurrent(true);
+  }
+
+  function updateSearchCount() {
+    var total = search.hits.length;
+    $("search-count").textContent = total ? (search.index + 1) + " de " + total : "0 de 0";
+    $("search-prev").disabled = total === 0;
+    $("search-next").disabled = total === 0;
+  }
+
+  function highlightCurrent(scroll) {
+    search.hits.forEach(function (hit, i) {
+      hit.classList.toggle("is-current", i === search.index);
+    });
+    updateSearchCount();
+    if (!scroll || !search.hits.length || !active || search.view !== active.view) return;
+    centerHit(active, search.hits[search.index]);
+  }
+
+  function centerHit(tab, hit) {
+    var view = tab.view;
+    var box = view.getBoundingClientRect();
+    var rect = hit.getBoundingClientRect();
+    view.style.scrollBehavior = "auto";
+    view.scrollTop += rect.top + rect.height / 2 - (box.top + box.height / 2);
+    view.style.scrollBehavior = "";
+  }
+
+  function openSearch() {
+    if (!active) return;
+    search.open = true;
+    $("search-bar").hidden = false;
+    var input = $("search-input");
+    input.focus();
+    input.select();
+    if (input.value) runSearch(input.value);
+    else clearSearchHighlights();
+  }
+
+  function closeSearch() {
+    clearSearchHighlights();
+    search.open = false;
+    $("search-bar").hidden = true;
+  }
+
+  function stepSearch(delta) {
+    if (!search.hits.length) return;
+    search.index = (search.index + delta + search.hits.length) % search.hits.length;
+    highlightCurrent(true);
+  }
+
+  function toggleSearchCase() {
+    search.caseSensitive = !search.caseSensitive;
+    $("search-case").classList.toggle("is-on", search.caseSensitive);
+    runSearch($("search-input").value);
+  }
+
+  /* Si la pestana activa cambio, la busqueda se aplica a su documento. */
+  function syncSearchToActive() {
+    if (!search.open) return;
+    if (!active || !active.view) {
+      closeSearch();
+      return;
+    }
+    runSearch($("search-input").value);
+  }
+
   /* ===== Pestanas e historial ============================================ */
 
   function load(path, record) {
@@ -686,6 +868,7 @@
         tab.missing = false;
         show(tab, doc, null, scroll);
         if (tab === active) {
+          if (search.open) syncSearchToActive();
           renderToc();
           updateStatus();
         }
@@ -721,6 +904,7 @@
     renderSidebar();
     updateStatus();
     updateProgress();
+    if (search.open) syncSearchToActive();
     if (changed) tabsChanged();
   }
 
@@ -734,6 +918,7 @@
     }
     if (active) activate(active);
     else {
+      if (search.open) closeSearch();
       renderTabs();
       renderSidebar();
       updateStatus();
@@ -1050,6 +1235,11 @@
     var key = event.key;
     var lower = key.toLowerCase();
 
+    if (key === "Escape" && search.open) {
+      closeSearch();
+      event.preventDefault();
+      return;
+    }
     if (event.altKey && !event.ctrlKey) {
       if (key === "ArrowLeft") go(-1);
       else if (key === "ArrowRight") go(1);
@@ -1070,7 +1260,8 @@
     else if (lower === "o") pickAndOpen();
     else if (lower === "w") {
       if (active) closeTab(active);
-    } else if (key === "+" || key === "=") setZoom(zoom() + 0.1);
+    } else if (lower === "f") openSearch();
+    else if (key === "+" || key === "=") setZoom(zoom() + 0.1);
     else if (key === "-") setZoom(zoom() - 0.1);
     else if (key === "0") setZoom(1);
     else return;
@@ -1095,6 +1286,24 @@
   $("home-search").addEventListener("click", paletteSoon);
   $("btn-palette").addEventListener("click", paletteSoon);
   $("clear-recents").addEventListener("click", clearRecents);
+  $("search-input").addEventListener("input", function () { runSearch(this.value); });
+  $("search-input").addEventListener("keydown", function (event) {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      stepSearch(event.shiftKey ? -1 : 1);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeSearch();
+    }
+  });
+  $("search-case").addEventListener("click", toggleSearchCase);
+  $("search-prev").addEventListener("click", function () { stepSearch(-1); });
+  $("search-next").addEventListener("click", function () { stepSearch(1); });
+  $("search-close").addEventListener("click", closeSearch);
+  ["search-case", "search-prev", "search-next"].forEach(function (id) {
+    $(id).addEventListener("mousedown", function (event) { event.preventDefault(); });
+  });
   $("btn-back").addEventListener("click", function () { go(-1); });
   $("btn-forward").addEventListener("click", function () { go(1); });
   systemDark.addEventListener("change", applyTheme);
