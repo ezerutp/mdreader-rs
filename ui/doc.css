@@ -67,6 +67,9 @@
 .paper a.is-internal { text-decoration: underline dotted; text-underline-offset: 3px; }
 .paper hr { height: 1px; border: 0; background: var(--border); margin: 2.4em 0; }
 .paper mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 0.15em; }
+.paper .search-hit { background: var(--mark); border-radius: 2px; color: inherit; }
+.paper .search-hit.is-current { background: var(--mark-current); color: var(--bg-app); }
+:root[data-theme="light"] .paper .search-hit.is-current { color: var(--ink); }
 .paper small { font-size: 0.86em; color: var(--ink-soft); }
 .paper abbr[title] { text-decoration: underline dotted; }
 

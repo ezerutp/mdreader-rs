@@ -23,7 +23,8 @@ Es un lector primero. La edición existe, pero como un modo aparte que se activa
 | **Editar** | Modo opcional con vista previa en vivo (`Ctrl+E`) |
 | **Sin red** | Nada se carga de internet; las imágenes remotas se bloquean salvo que las permitas |
 
-Atajos: `Ctrl+O` abrir · `Ctrl+Shift+O` abrir carpeta · `Ctrl+W` cerrar pestaña · `Ctrl+Tab` cambiar de pestaña · `Alt+←/→` atrás y adelante ·
+Atajos: `Ctrl+O` abrir · `Ctrl+Shift+O` abrir carpeta · `Ctrl+F` buscar · `Enter` / `Shift+Enter` siguiente y anterior ·
+`Esc` cerrar búsqueda · `Ctrl+W` cerrar pestaña · `Ctrl+Tab` cambiar de pestaña · `Alt+←/→` atrás y adelante ·
 `Ctrl+B` panel · `Ctrl+Shift+W` ancho completo · `Ctrl+±` / `Ctrl+0` zoom · `Ctrl+Shift+T` tema.
 
 ## Desarrollo
@@ -99,10 +100,17 @@ carpeta de cada documento abierto, y la ráfaga de eventos de un guardado se jun
 El lector no tiene un estado de carpeta abierta: elegir una carpeta abre su primer `.md` (con `README`
 primero) y el panel lateral muestra el resto de documentos de esa carpeta.
 
+### Buscar no toca el HTML del documento
+
+La búsqueda recorre los nodos de texto del documento ya renderizado, salta el panel de código, los avisos
+y las fórmulas, y envuelve las coincidencias en `span` temporales. Al cerrar o cambiar de pestaña los
+desenvuelve y normaliza el texto, así no queda rastro. Por defecto ignora tildes y mayúsculas; `Aa` solo
+distingue mayúsculas.
+
 ### Sin `scrollIntoView`
 
 En WebKitGTK, `scrollIntoView` sobre una fila del índice también desplaza el documento, aunque no sea su
-ancestro, y lo manda al final. El panel y el documento calculan su propio desplazamiento.
+ancestro, y lo manda al final. El panel, la búsqueda y el documento calculan su propio desplazamiento.
 
 ### Renderizador DMA-BUF apagado
 
