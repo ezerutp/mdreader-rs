@@ -97,11 +97,42 @@
 
       <section class="canvas" id="canvas">
         <div class="progress-line" id="progress-line"></div>
-        <div class="empty-state" id="empty-state">
-          <div class="logo">md</div>
-          <h1>mdreader</h1>
-          <p>Lector de Markdown</p>
-          <div class="hint"><kbd>Ctrl O</kbd> abrir archivo · <kbd>Ctrl K</kbd> buscar</div>
+        <div class="home" id="home" hidden>
+          <div class="home-inner">
+            <header class="home-brand">
+              <div class="logo">md</div>
+              <div>
+                <h1>mdreader</h1>
+                <p>Lector de Markdown · v0.1</p>
+              </div>
+            </header>
+
+            <div class="home-actions">
+              <button class="quick-card" id="home-open">
+                <svg class="icon"><use href="#i-file"/></svg>
+                <span class="quick-foot"><span class="quick-name">Abrir archivo</span><span class="quick-key">Ctrl O</span></span>
+              </button>
+              <button class="quick-card" id="home-folder">
+                <svg class="icon"><use href="#i-folder"/></svg>
+                <span class="quick-foot"><span class="quick-name">Abrir carpeta</span><span class="quick-key">Ctrl Shift O</span></span>
+              </button>
+              <button class="quick-card" id="home-search">
+                <svg class="icon"><use href="#i-search"/></svg>
+                <span class="quick-foot"><span class="quick-name">Buscar</span><span class="quick-key">Ctrl K</span></span>
+              </button>
+            </div>
+
+            <div class="home-recents">
+              <div class="home-recents-head">
+                <span>Recientes</span>
+                <button id="clear-recents" hidden>Limpiar lista</button>
+              </div>
+              <div class="recents" id="recents"></div>
+              <p class="recents-empty" id="recents-empty" hidden>Aún no hay documentos recientes.</p>
+            </div>
+
+            <p class="home-drop">Arrastra un archivo .md a la ventana para abrirlo</p>
+          </div>
         </div>
         <div class="toast" id="toast" role="status" hidden></div>
       </section>
@@ -119,6 +150,13 @@
       <span class="status-item doc-only" id="st-format"></span>
       <span class="status-item" id="st-theme">Oscuro</span>
     </footer>
+  </div>
+
+  <div class="drop-overlay" id="drop-overlay" hidden>
+    <div class="drop-box">
+      <svg class="icon"><use href="#i-file"/></svg>
+      <span id="drop-text">Suelta para abrir el documento</span>
+    </div>
   </div>
 
   <script src="app.js"></script>

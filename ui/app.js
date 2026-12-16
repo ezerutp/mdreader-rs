@@ -22,6 +22,8 @@
   var ZOOM_MIN = 0.6;
   var ZOOM_MAX = 2;
   var REMOTE_PREFIX = "mdremote:";
+  var MARKDOWN_EXT = /\.(md|markdown|mdown|mkd|mkdn)$/i;
+  var MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 
   var root = document.documentElement;
   var app = document.querySelector(".app");
@@ -35,6 +37,7 @@
   var folderCache = {};
   var openDirs = {};
   var prefs = { theme: "system", zoom: 1, full_width: false, sidebar: true };
+  var recents = [];
   var liveReload = false;
 
   function savePrefs() {
@@ -81,6 +84,133 @@
 
   function fail(err) {
     toast(String(err));
+  }
+
+  /* ===== Pantalla de inicio y recientes ================================= */
+
+  function shortenHome(path) {
+    return String(path || "").replace(/^\/home\/[^/]+/, "~");
+  }
+
+  function relativeTime(seconds) {
+    var diff = Math.max(0, Date.now() / 1000 - seconds);
+    if (diff < 60) return "recién";
+    var date = new Date(seconds * 1000);
+    var today = new Date();
+    var startToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+    var startDate = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+    var days = Math.round((startToday - startDate) / 86400000);
+    if (days <= 0) {
+      if (diff < 3600) return "hace " + Math.floor(diff / 60) + " min";
+      return "hace " + Math.floor(diff / 3600) + " h";
+    }
+    if (days === 1) return "ayer";
+    if (days < 7) return "hace " + days + " días";
+    var label = date.getDate() + " " + MONTHS[date.getMonth()];
+    if (date.getFullYear() !== today.getFullYear()) label += " " + date.getFullYear();
+    return label;
+  }
+
+  function refreshRecents() {
+    return invoke("get_state").then(function (state) {
+      recents = state.recents || [];
+      if (!active) renderRecents();
+    }).catch(function () {});
+  }
+
+  function renderRecents() {
+    var list = $("recents");
+    list.textContent = "";
+    var empty = recents.length === 0;
+    list.hidden = empty;
+    $("recents-empty").hidden = !empty;
+    $("clear-recents").hidden = empty;
+    recents.forEach(function (recent) {
+      list.appendChild(recentRow(recent));
+    });
+  }
+
+  function recentRow(recent) {
+    var pct = Math.round(Math.max(0, Math.min(1, recent.progress || 0)) * 100);
+    var done = pct >= 100;
+    var row = el("div", "recent-row" + (recent.exists ? "" : " is-missing"));
+    row.tabIndex = 0;
+    row.setAttribute("role", "button");
+    row.title = recent.path;
+    row.addEventListener("click", function (event) {
+      if (event.target.closest(".recent-remove")) return;
+      openRecent(recent);
+    });
+    row.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        openRecent(recent);
+      }
+    });
+
+    var box = el("span", "recent-icon");
+    box.appendChild(icon("file"));
+    row.appendChild(box);
+
+    var main = el("span", "recent-main");
+    var top = el("span", "recent-top");
+    top.appendChild(el("span", "recent-name", recent.name));
+    if (!recent.exists) top.appendChild(el("span", "recent-missing", "No existe"));
+    main.appendChild(top);
+    main.appendChild(el("span", "recent-dir", shortenHome(recent.dir)));
+    row.appendChild(main);
+
+    var meter = el("span", "recent-meter");
+    var bar = el("span", "recent-bar");
+    var fill = el("span", "recent-fill" + (done ? " is-done" : ""));
+    fill.style.width = pct + "%";
+    bar.appendChild(fill);
+    meter.appendChild(bar);
+    meter.appendChild(el("span", "recent-pct", done ? "leído" : pct <= 0 ? "nuevo" : pct + "%"));
+    row.appendChild(meter);
+
+    row.appendChild(el("span", "recent-time", relativeTime(recent.opened)));
+    var remove = el("button", "recent-remove");
+    remove.title = "Quitar de recientes";
+    remove.appendChild(icon("x"));
+    remove.addEventListener("click", function (event) {
+      event.stopPropagation();
+      removeRecent(recent.path);
+    });
+    row.appendChild(remove);
+    return row;
+  }
+
+  function openRecent(recent) {
+    if (!recent.exists) {
+      toast("El archivo ya no existe: " + recent.path);
+      return;
+    }
+    openPath(recent.path);
+  }
+
+  function removeRecent(path) {
+    invoke("forget_recent", { path: path })
+      .then(function () {
+        recents = recents.filter(function (r) { return r.path !== path; });
+        renderRecents();
+      })
+      .catch(fail);
+  }
+
+  function clearRecents() {
+    invoke("clear_recents")
+      .then(function () {
+        recents = [];
+        renderRecents();
+      })
+      .catch(fail);
+  }
+
+  function draggedMarkdown(paths) {
+    return (paths || []).filter(function (path) {
+      return MARKDOWN_EXT.test(path);
+    });
   }
 
   /* ===== Tema ============================================================ */
@@ -608,6 +738,7 @@
       renderSidebar();
       updateStatus();
       updateProgress();
+      refreshRecents();
     }
     tabsChanged();
   }
@@ -652,7 +783,8 @@
     $("btn-back").disabled = !tab || tab.index === 0;
     $("btn-forward").disabled = !tab || tab.index >= tab.entries.length - 1;
     app.classList.toggle("has-doc", !!tab);
-    $("empty-state").hidden = !!tab;
+    $("home").hidden = !!tab;
+    if (!tab) renderRecents();
     var title = tab ? (tab.doc.render.title || tab.doc.name) + " — mdreader" : "mdreader";
     invoke("set_title", { title: title }).catch(function () {});
   }
@@ -876,6 +1008,42 @@
       .catch(fail);
   }
 
+  /* Abrir carpeta: se abre su primer documento (README primero) y el panel
+   * muestra el resto, porque el lector no tiene un estado de "carpeta suelta". */
+  function pickFolderAndOpen() {
+    var start = active ? active.doc.dir : null;
+    invoke("pick_folder", { startDir: start })
+      .then(function (dir) {
+        if (!dir) return;
+        return invoke("list_folder", { dir: dir }).then(function (entries) {
+          var path = firstMarkdown(entries);
+          if (!path) {
+            toast("No hay documentos Markdown en esa carpeta");
+            return;
+          }
+          return openPath(path);
+        });
+      })
+      .catch(fail);
+  }
+
+  function firstMarkdown(entries) {
+    var dirs = [];
+    for (var i = 0; i < entries.length; i++) {
+      if (!entries[i].is_dir) return entries[i].path;
+      dirs.push(entries[i]);
+    }
+    for (var j = 0; j < dirs.length; j++) {
+      var found = firstMarkdown(dirs[j].children || []);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  function paletteSoon() {
+    toast("La paleta de comandos aún no está disponible.");
+  }
+
   /* ===== Atajos ========================================================== */
 
   function onKey(event) {
@@ -896,6 +1064,7 @@
     else if (key === "PageUp") cycleTab(-1);
     else if (event.shiftKey && lower === "t") cycleTheme();
     else if (event.shiftKey && lower === "w") toggleWidth();
+    else if (event.shiftKey && lower === "o") pickFolderAndOpen();
     else if (event.shiftKey) return;
     else if (lower === "b") toggleSidebar();
     else if (lower === "o") pickAndOpen();
@@ -921,6 +1090,11 @@
   $("btn-sidebar").addEventListener("click", toggleSidebar);
   $("btn-width").addEventListener("click", toggleWidth);
   $("btn-open").addEventListener("click", pickAndOpen);
+  $("home-open").addEventListener("click", pickAndOpen);
+  $("home-folder").addEventListener("click", pickFolderAndOpen);
+  $("home-search").addEventListener("click", paletteSoon);
+  $("btn-palette").addEventListener("click", paletteSoon);
+  $("clear-recents").addEventListener("click", clearRecents);
   $("btn-back").addEventListener("click", function () { go(-1); });
   $("btn-forward").addEventListener("click", function () { go(1); });
   systemDark.addEventListener("change", applyTheme);
@@ -954,6 +1128,26 @@
     openAll(event.payload).catch(fail);
   });
 
+  listen("tauri://drag-enter", function (event) {
+    var paths = draggedMarkdown(event.payload && event.payload.paths);
+    if (!paths.length) return;
+    $("drop-text").textContent =
+      paths.length === 1 ? "Suelta para abrir el documento" : "Suelta para abrir " + paths.length + " documentos";
+    $("drop-overlay").hidden = false;
+  });
+  listen("tauri://drag-leave", function () {
+    $("drop-overlay").hidden = true;
+  });
+  listen("tauri://drag-drop", function (event) {
+    $("drop-overlay").hidden = true;
+    var paths = draggedMarkdown(event.payload && event.payload.paths);
+    if (!paths.length) {
+      toast("Solo se abren documentos Markdown");
+      return;
+    }
+    openAll(paths).catch(fail);
+  });
+
   renderTabs();
   invoke("highlight_css").then(function (css) {
     $("hl-css").textContent = css;
@@ -966,10 +1160,12 @@
       var state = results[0];
       var args = results[1];
       prefs = state.prefs;
+      recents = state.recents || [];
       applyTheme();
       applyZoom();
       applyWidth();
       applySidebar();
+      renderRecents();
       var restoring = !args.length;
       var paths = restoring ? state.session.tabs : args;
       return openAll(paths).then(function () {
