@@ -24,7 +24,8 @@ Es un lector primero. La edición existe, pero como un modo aparte que se activa
 | **Sin red** | Nada se carga de internet; las imágenes remotas se bloquean salvo que las permitas |
 
 Atajos: `Ctrl+O` abrir · `Ctrl+Shift+O` abrir carpeta · `Ctrl+K` paleta · `Ctrl+F` buscar ·
-`Ctrl+P` exportar a PDF · `Enter` / `Shift+Enter` siguiente y anterior en la búsqueda · `Esc` cerrar ·
+`Ctrl+E` leer / editar · `Ctrl+S` guardar · `Ctrl+P` exportar a PDF ·
+`Enter` / `Shift+Enter` siguiente y anterior en la búsqueda · `Esc` cerrar ·
 `Ctrl+W` cerrar pestaña · `Ctrl+Tab` cambiar de pestaña · `Alt+←/→` atrás y adelante ·
 `Ctrl+B` panel · `Ctrl+Shift+W` ancho completo · `Ctrl+±` / `Ctrl+0` zoom · `Ctrl+Shift+T` tema.
 
@@ -107,6 +108,14 @@ Los atajos, los botones y la paleta llaman al mismo registro de comandos con nom
 agregar uno queda disponible en los tres lugares. La paleta busca sin distinguir tildes ni mayúsculas
 sobre los encabezados del documento, los archivos recientes y de la carpeta, y los comandos; los prefijos
 `#`, `@` y `>` limitan la búsqueda a uno de esos grupos.
+
+### Editor con `textarea` y resaltado propio
+
+No se vendorizó CodeMirror 6: para un lector que edita de vez en cuando, un `textarea` transparente sobre
+un `<pre>` coloreado y una columna de números de línea pesa mucho menos y no agrega bundler ni otra
+dependencia. La vista previa se renderiza en Rust con `render_source` y un debounce corto; guardar escribe
+el archivo y devuelve el documento ya renderizado. Si el archivo cambia en disco con cambios propios se
+ofrece recargar o conservar, y el live reload solo actualiza cuando no hay nada sin guardar.
 
 ### Buscar no toca el HTML del documento
 

@@ -53,6 +53,8 @@ fn main() {
             commands::watch_documents,
             commands::pick_pdf_path,
             commands::export_pdf,
+            commands::save_document,
+            commands::render_source,
         ])
         .build(tauri::generate_context!())
         .expect("no se pudo iniciar mdreader");
