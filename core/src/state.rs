@@ -48,6 +48,8 @@ pub struct DocState {
     pub progress: f64,
     /// Ultima vez que se abrio, en segundos Unix.
     pub opened: u64,
+    /// Permiso de imagenes remotas concedido a mano para este documento.
+    pub allow_remote: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -154,6 +156,14 @@ impl State {
 
     pub fn progress(&self, path: &Path) -> f64 {
         self.documents.get(path).map_or(0.0, |d| d.progress)
+    }
+
+    pub fn remote_allowed(&self, path: &Path) -> bool {
+        self.documents.get(path).is_some_and(|d| d.allow_remote)
+    }
+
+    pub fn set_remote_allowed(&mut self, path: &Path, allowed: bool) {
+        self.documents.entry(path.to_path_buf()).or_default().allow_remote = allowed;
     }
 
     pub fn forget(&mut self, path: &Path) {
@@ -282,5 +292,17 @@ mod tests {
         let mut state = State::default();
         state.set_progress(Path::new("/nunca.md"), 0.5);
         assert!(state.documents.is_empty());
+    }
+
+    #[test]
+    fn el_permiso_de_imagenes_remotas_sobrevive_por_documento() {
+        let mut state = State::default();
+        state.record_open(Path::new("/a.md"), 10);
+        state.set_remote_allowed(Path::new("/a.md"), true);
+        assert!(state.remote_allowed(Path::new("/a.md")));
+        assert!(!state.remote_allowed(Path::new("/b.md")));
+        let json = serde_json::to_string(&state).unwrap();
+        let loaded: State = serde_json::from_str(&json).unwrap();
+        assert!(loaded.remote_allowed(Path::new("/a.md")));
     }
 }

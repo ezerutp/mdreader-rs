@@ -55,6 +55,7 @@ fn main() {
             commands::export_pdf,
             commands::save_document,
             commands::render_source,
+            commands::set_remote_allowed,
         ])
         .build(tauri::generate_context!())
         .expect("no se pudo iniciar mdreader");
