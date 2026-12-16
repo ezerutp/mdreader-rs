@@ -177,6 +177,7 @@
     row.appendChild(el("span", "recent-time", relativeTime(recent.opened)));
     var remove = el("button", "recent-remove");
     remove.title = "Quitar de recientes";
+    remove.setAttribute("aria-label", "Quitar " + recent.name + " de recientes");
     remove.appendChild(icon("x"));
     remove.addEventListener("click", function (event) {
       event.stopPropagation();
@@ -278,6 +279,7 @@
     var full = !!prefs.full_width;
     app.classList.toggle("full-width", full);
     $("btn-width").classList.toggle("is-on", full);
+    $("btn-width").setAttribute("aria-pressed", String(full));
   }
 
   function toggleWidth() {
@@ -291,6 +293,7 @@
   function applySidebar() {
     app.classList.toggle("no-sidebar", !prefs.sidebar);
     $("btn-sidebar").classList.toggle("is-on", !!prefs.sidebar);
+    $("btn-sidebar").setAttribute("aria-pressed", String(!!prefs.sidebar));
   }
 
   function toggleSidebar() {
@@ -463,6 +466,8 @@
 
   function allowRemote(tab) {
     tab.remoteAllowed = true;
+    tab.doc.remote_allowed = true;
+    invoke("set_remote_allowed", { path: tab.doc.path, allowed: true }).catch(function () {});
     var view = tab.mode === "edit" && tab.editor ? tab.editor.paper : tab.view;
     var notice = view.querySelector(".remote-notice");
     if (notice) notice.remove();
@@ -767,6 +772,7 @@
   function toggleSearchCase() {
     search.caseSensitive = !search.caseSensitive;
     $("search-case").classList.toggle("is-on", search.caseSensitive);
+    $("search-case").setAttribute("aria-pressed", String(search.caseSensitive));
     runSearch($("search-input").value);
   }
 
@@ -1086,7 +1092,7 @@
     renderPalette();
   }
 
-  function openPalette() {
+  function openPalette(query) {
     if (palette.open) {
       $("palette-input").focus();
       return;
@@ -1095,7 +1101,7 @@
     palette.selected = 0;
     $("palette-backdrop").hidden = false;
     var input = $("palette-input");
-    input.value = "";
+    input.value = typeof query === "string" ? query : "";
     refreshPalette(true);
     input.focus();
     if (active) {
@@ -1493,6 +1499,7 @@
         tab.dirty = false;
         tab.conflictDoc = null;
         tab.readStale = true;
+        tab.remoteAllowed = !!doc.remote_allowed;
         if (tab.editor) {
           if (tab.editor.input.value !== tab.source) {
             tab.editor.input.value = tab.source;
@@ -1667,7 +1674,7 @@
   function show(tab, doc, fragment, scroll) {
     var changedDoc = !tab.doc || tab.doc.path !== doc.path;
     if (changedDoc) {
-      tab.remoteAllowed = false;
+      tab.remoteAllowed = !!doc.remote_allowed;
       tab.source = doc.source || "";
       tab.savedSource = tab.source;
       tab.dirty = false;
@@ -1818,6 +1825,16 @@
     tabs.forEach(function (tab) {
       var node = el("div", "tab" + (tab === active ? " is-active" : ""));
       node.title = tab.doc.path;
+      node.tabIndex = 0;
+      node.setAttribute("role", "tab");
+      node.setAttribute("aria-selected", tab === active ? "true" : "false");
+      node.setAttribute("aria-label", tab.doc.name);
+      node.addEventListener("keydown", function (event) {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          activate(tab);
+        }
+      });
       node.appendChild(icon("file"));
       node.appendChild(el("span", "tab-name", tab.doc.name));
       if (tab.dirty) {
@@ -1827,6 +1844,7 @@
       }
       var close = el("button", "tab-close");
       close.title = "Cerrar (Ctrl+W)";
+      close.setAttribute("aria-label", "Cerrar " + tab.doc.name);
       close.appendChild(icon("x"));
       close.addEventListener("click", function (event) {
         event.stopPropagation();
@@ -1850,6 +1868,8 @@
     var editing = !!(tab && tab.mode === "edit");
     $("mode-read").classList.toggle("is-on", !editing);
     $("mode-edit").classList.toggle("is-on", editing);
+    $("mode-read").setAttribute("aria-pressed", String(!editing));
+    $("mode-edit").setAttribute("aria-pressed", String(editing));
     $("mode-edit").disabled = !tab;
     app.classList.toggle("has-doc", !!tab);
     app.classList.toggle("is-editing", editing);
@@ -2315,8 +2335,9 @@
   });
   $("home-open").addEventListener("click", function () { runCommand("open-file"); });
   $("home-folder").addEventListener("click", function () { runCommand("open-folder"); });
-  $("home-search").addEventListener("click", openPalette);
-  $("btn-palette").addEventListener("click", openPalette);
+  $("home-search").addEventListener("click", function () { openPalette(); });
+  $("btn-palette").addEventListener("click", function () { openPalette(); });
+  $("btn-settings").addEventListener("click", function () { openPalette(">"); });
   $("clear-recents").addEventListener("click", clearRecents);
   $("palette-input").addEventListener("input", function () { refreshPalette(true); });
   $("palette-backdrop").addEventListener("mousedown", function (event) {
