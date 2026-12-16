@@ -36,7 +36,7 @@
   var nextTabId = 1;
   var folderCache = {};
   var openDirs = {};
-  var prefs = { theme: "system", zoom: 1, full_width: false, sidebar: true };
+  var prefs = { theme: "system", zoom: 1, full_width: false, sidebar: true, edit_split: 0.5, sidebar_width: 272 };
   var recents = [];
   var search = { open: false, query: "", caseSensitive: false, hits: [], index: 0, view: null };
   var palette = { open: false, items: [], selected: 0, query: "" };
@@ -300,6 +300,71 @@
     prefs.sidebar = !prefs.sidebar;
     savePrefs();
     applySidebar();
+  }
+
+  function applySidebarWidth() {
+    var width = prefs.sidebar_width;
+    if (!(width >= 200 && width <= 480)) width = 272;
+    root.style.setProperty("--sidebar-w", width + "px");
+  }
+
+  function setSidebarWidth(width) {
+    prefs.sidebar_width = Math.round(Math.min(480, Math.max(200, width)));
+    applySidebarWidth();
+  }
+
+  function applyEditSplit() {
+    var ratio = prefs.edit_split;
+    if (!(ratio >= 0.25 && ratio <= 0.75)) ratio = 0.5;
+    root.style.setProperty("--edit-split", (ratio * 100).toFixed(2) + "%");
+  }
+
+  function setEditSplit(ratio) {
+    prefs.edit_split = Math.min(0.75, Math.max(0.25, ratio));
+    applyEditSplit();
+    document.querySelectorAll(".edit-resizer").forEach(function (node) {
+      node.setAttribute("aria-valuenow", String(Math.round(prefs.edit_split * 100)));
+    });
+  }
+
+  function initSidebarResizer() {
+    var resizer = $("sidebar-resizer");
+    if (!resizer) return;
+    resizer.addEventListener("pointerdown", function (event) {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      resizer.setPointerCapture(event.pointerId);
+      resizer.classList.add("is-dragging");
+      var bodyBox = document.querySelector(".body").getBoundingClientRect();
+      var move = function (moveEvent) {
+        setSidebarWidth(moveEvent.clientX - bodyBox.left);
+      };
+      var end = function () {
+        resizer.classList.remove("is-dragging");
+        resizer.removeEventListener("pointermove", move);
+        resizer.removeEventListener("pointerup", end);
+        resizer.removeEventListener("pointercancel", end);
+        savePrefs();
+      };
+      resizer.addEventListener("pointermove", move);
+      resizer.addEventListener("pointerup", end);
+      resizer.addEventListener("pointercancel", end);
+    });
+    resizer.addEventListener("dblclick", function () {
+      setSidebarWidth(272);
+      savePrefs();
+    });
+    resizer.addEventListener("keydown", function (event) {
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        setSidebarWidth(prefs.sidebar_width + (event.key === "ArrowRight" ? 16 : -16));
+        savePrefs();
+      } else if (event.key === "Home") {
+        event.preventDefault();
+        setSidebarWidth(272);
+        savePrefs();
+      }
+    });
   }
 
   /* ===== Scripts bajo demanda ============================================ */
@@ -1251,9 +1316,12 @@
     if (ed.lock === "preview") return;
     ed.lock = "input";
     var ratio = scrollRatioOf(ed.input);
+    ed.previewScroll.style.scrollBehavior = "auto";
     ed.previewScroll.scrollTop = ratio * (ed.previewScroll.scrollHeight - ed.previewScroll.clientHeight);
     requestAnimationFrame(function () {
-      if (ed.lock === "input") ed.lock = null;
+      requestAnimationFrame(function () {
+        if (ed.lock === "input") ed.lock = null;
+      });
     });
   }
 
@@ -1263,10 +1331,13 @@
     if (ed.lock === "input") return;
     ed.lock = "preview";
     var ratio = scrollRatioOf(ed.previewScroll);
+    ed.input.style.scrollBehavior = "auto";
     ed.input.scrollTop = ratio * (ed.input.scrollHeight - ed.input.clientHeight);
     syncEditorScroll(tab);
     requestAnimationFrame(function () {
-      if (ed.lock === "preview") ed.lock = null;
+      requestAnimationFrame(function () {
+        if (ed.lock === "preview") ed.lock = null;
+      });
     });
   }
 
@@ -1350,6 +1421,50 @@
     sourcePane.appendChild(gutter);
     sourcePane.appendChild(code);
 
+    var resizer = el("div", "edit-resizer");
+    resizer.tabIndex = 0;
+    resizer.setAttribute("role", "separator");
+    resizer.setAttribute("aria-orientation", "vertical");
+    resizer.setAttribute("aria-label", "Ajustar columnas de edición");
+    resizer.setAttribute("aria-valuemin", "25");
+    resizer.setAttribute("aria-valuemax", "75");
+    resizer.setAttribute("aria-valuenow", String(Math.round(extractSplitRatio() * 100)));
+    resizer.addEventListener("pointerdown", function (event) {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      resizer.setPointerCapture(event.pointerId);
+      resizer.classList.add("is-dragging");
+      var box = split.getBoundingClientRect();
+      var move = function (moveEvent) {
+        setEditSplit((moveEvent.clientX - box.left) / box.width);
+      };
+      var end = function () {
+        resizer.classList.remove("is-dragging");
+        resizer.removeEventListener("pointermove", move);
+        resizer.removeEventListener("pointerup", end);
+        resizer.removeEventListener("pointercancel", end);
+        savePrefs();
+      };
+      resizer.addEventListener("pointermove", move);
+      resizer.addEventListener("pointerup", end);
+      resizer.addEventListener("pointercancel", end);
+    });
+    resizer.addEventListener("dblclick", function () {
+      setEditSplit(0.5);
+      savePrefs();
+    });
+    resizer.addEventListener("keydown", function (event) {
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        setEditSplit(prefs.edit_split + (event.key === "ArrowRight" ? 0.03 : -0.03));
+        savePrefs();
+      } else if (event.key === "Home") {
+        event.preventDefault();
+        setEditSplit(0.5);
+        savePrefs();
+      }
+    });
+
     var previewPane = el("div", "edit-preview-pane");
     var previewScroll = el("div", "edit-preview-scroll");
     var paper = el("article", "paper");
@@ -1366,6 +1481,7 @@
     conflict.appendChild(keepBtn);
 
     split.appendChild(sourcePane);
+    split.appendChild(resizer);
     split.appendChild(previewPane);
     split.appendChild(conflict);
     split.hidden = true;
@@ -1524,6 +1640,11 @@
 
   function saveActiveTab() {
     if (active) saveTab(active);
+  }
+
+  function extractSplitRatio() {
+    var ratio = prefs.edit_split;
+    return ratio >= 0.25 && ratio <= 0.75 ? ratio : 0.5;
   }
 
   function setMode(tab, mode) {
@@ -2363,6 +2484,7 @@
   });
   $("btn-back").addEventListener("click", function () { runCommand("back"); });
   $("btn-forward").addEventListener("click", function () { runCommand("forward"); });
+  initSidebarResizer();
   systemDark.addEventListener("change", applyTheme);
   document.addEventListener("keydown", onKey);
   canvas.addEventListener("wheel", onWheel, { passive: false });
@@ -2432,6 +2554,8 @@
       applyZoom();
       applyWidth();
       applySidebar();
+      applySidebarWidth();
+      applyEditSplit();
       renderRecents();
       var restoring = !args.length;
       var paths = restoring ? state.session.tabs : args;
