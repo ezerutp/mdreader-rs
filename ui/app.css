@@ -524,6 +524,7 @@ kbd {
   overscroll-behavior: contain;
 }
 .edit-preview-scroll .paper {
+  width: auto;
   max-width: none;
   margin: 0;
   padding: 32px 28px 40px;

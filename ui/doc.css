@@ -12,10 +12,16 @@
   --line: 1.7;
 }
 
-.doc-wrap { padding: 36px 32px 96px; }
+.doc-wrap {
+  width: min(100%, calc(var(--paper-width) + 64px));
+  margin: 0 auto;
+  padding: 36px 32px 96px;
+  -webkit-user-select: text;
+  user-select: text;
+}
 
 .paper {
-  max-width: var(--paper-width);
+  width: min(100%, var(--paper-width));
   margin: 0 auto;
   padding: 72px 72px 80px;
   background: var(--bg-paper);
@@ -24,12 +30,17 @@
   color: var(--ink-body);
   font: calc(16px * var(--doc-zoom)) / var(--line) var(--font-ui);
   overflow-wrap: break-word;
+  overflow: hidden;
   -webkit-user-select: text;
   user-select: text;
 }
 
-.app.full-width .doc-wrap { padding: 0; }
+.app.full-width .doc-wrap {
+  width: auto;
+  padding: 0;
+}
 .app.full-width .paper {
+  width: auto;
   max-width: none;
   min-height: 100%;
   border: 0;
